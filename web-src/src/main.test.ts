@@ -1,9 +1,19 @@
 import { describe, expect, it } from "vitest";
-import type { DocumentState, EditorBridge, EditorTarget, EditorViewport, HighlightSpan } from "./bridge";
+import type {
+  DocumentState,
+  EditorBridge,
+  EditorChange,
+  EditorFold,
+  EditorProblem,
+  EditorSelection,
+  EditorTarget,
+  EditorViewport,
+  HighlightSpan,
+} from "./bridge";
 import { start, type CanvasLike, type PointerLike, type WheelLike } from "./main";
 import { fakeCtx } from "./testing";
 
-const TARGET: EditorTarget = { path: "/p/a.rs", language: "rust", version: 7, lineCount: 100 };
+const TARGET: EditorTarget = { path: "/p/a.rs", language: "rust", version: 7, lineCount: 100, tabSize: 4 };
 const VIEWPORT: EditorViewport = {
   firstLine: 0,
   lastLine: 10,
@@ -13,6 +23,17 @@ const VIEWPORT: EditorViewport = {
   clientHeight: 200,
 };
 const SPAN: HighlightSpan = { from: 0, to: 2, color: "rgb(200, 60, 60)" };
+const PALETTE: Record<string, string> = {
+  "--openidea-fg-muted": "rgb(120, 120, 120)",
+  "--openidea-border": "rgb(38, 40, 44)",
+  "--openidea-fg": "rgb(220, 222, 226)",
+  "--openidea-danger": "rgb(219, 86, 86)",
+  "--openidea-warning": "rgb(220, 167, 57)",
+  "--openidea-info": "rgb(110, 140, 170)",
+  "--openidea-change-added": "rgb(60, 160, 90)",
+  "--openidea-change-modified": "rgb(70, 130, 200)",
+  "--openidea-change-deleted": "rgb(150, 150, 155)",
+};
 
 interface Pending {
   from: number;
@@ -20,11 +41,15 @@ interface Pending {
   resolve: (spans: HighlightSpan[][]) => void;
 }
 
-function harness(opts: { manual?: boolean; height?: number; lines?: number } = {}) {
+function harness(
+  opts: { manual?: boolean; height?: number; lines?: number; api?: boolean; softWrap?: boolean } = {},
+) {
   const lines = opts.lines ?? 100;
+  const modern = opts.api !== false;
   const log: string[] = [];
   const pending: Pending[] = [];
   const highlightCalls: Array<[number, number]> = [];
+  const wrappedCalls: Array<[number, number]> = [];
   const scrollCalls: number[] = [];
   const scrollByCalls: number[] = [];
   const captures: number[] = [];
@@ -33,14 +58,24 @@ function harness(opts: { manual?: boolean; height?: number; lines?: number } = {
     change: [] as Array<(s: DocumentState) => void>,
     viewport: [] as Array<(v: EditorViewport) => void>,
     highlights: [] as Array<(r: { fromLine: number; toLine: number }) => void>,
+    problems: [] as Array<(p: EditorProblem[]) => void>,
+    changes: [] as Array<(c: EditorChange[]) => void>,
+    selections: [] as Array<(s: EditorSelection[]) => void>,
+    layout: [] as Array<(l: { folded: EditorFold[]; softWrap: boolean }) => void>,
   };
   let target: EditorTarget | null = { ...TARGET, lineCount: lines };
   let doc: DocumentState = { version: 7, text: Array(lines).fill("fn main() {}").join("\n") };
   let viewport: EditorViewport = { ...VIEWPORT, lineCount: lines };
+  let problems: EditorProblem[] = [];
+  let changes: EditorChange[] = [];
+  let selections: EditorSelection[] = [];
+  let folds: EditorFold[] = [];
+  let softWrap = opts.softWrap ?? false;
+  let rows: number[] | null = null;
   let captureThrows = false;
   let wheelOpts: { passive: boolean } | null = null;
 
-  const editor: EditorBridge = {
+  const base: EditorBridge = {
     get: async () => {
       log.push("get");
       return target;
@@ -73,6 +108,38 @@ function harness(opts: { manual?: boolean; height?: number; lines?: number } = {
     },
     onHighlights: (fn) => handlers.highlights.push(fn),
   };
+  const editor: EditorBridge = modern
+    ? {
+        ...base,
+        problems: async () => {
+          log.push("problems");
+          return problems;
+        },
+        onProblems: (fn) => handlers.problems.push(fn),
+        folded: async () => {
+          log.push("folded");
+          return folds;
+        },
+        wrapped: (from, to) => {
+          log.push(`wrapped:${from}:${to}`);
+          wrappedCalls.push([from, to]);
+          if (!softWrap) return Promise.resolve(null);
+          const counts = rows ?? Array.from({ length: to - from }, () => 1);
+          return Promise.resolve(counts.slice(from, to));
+        },
+        onLayout: (fn) => handlers.layout.push(fn),
+        selections: async () => {
+          log.push("selections");
+          return selections;
+        },
+        onSelections: (fn) => handlers.selections.push(fn),
+        changes: async () => {
+          log.push("changes");
+          return changes;
+        },
+        onChanges: (fn) => handlers.changes.push(fn),
+      }
+    : base;
 
   const ctx = fakeCtx();
   const listeners = new Map<string, Array<(e: PointerLike | WheelLike) => void>>();
@@ -95,15 +162,18 @@ function harness(opts: { manual?: boolean; height?: number; lines?: number } = {
   };
 
   const queue: Array<() => void> = [];
+  const timeouts: Array<() => void> = [];
   let resizeFn = () => {};
   let themeFn = () => {};
   const deps = {
     canvas,
     editor,
-    themeVar: (n: string) =>
-      n === "--openidea-fg-muted" ? "rgb(120, 120, 120)" : n === "--openidea-border" ? "rgb(38, 40, 44)" : "rgb(80, 140, 220)",
+    themeVar: (n: string) => PALETTE[n] ?? "rgb(80, 140, 220)",
     raf: (fn: () => void) => {
       queue.push(fn);
+    },
+    delay: (fn: () => void) => {
+      timeouts.push(fn);
     },
     observeResize: (fn: () => void) => {
       resizeFn = fn;
@@ -133,6 +203,7 @@ function harness(opts: { manual?: boolean; height?: number; lines?: number } = {
     log,
     pending,
     highlightCalls,
+    wrappedCalls,
     scrollCalls,
     scrollByCalls,
     captures,
@@ -152,6 +223,18 @@ function harness(opts: { manual?: boolean; height?: number; lines?: number } = {
     },
     resize: () => resizeFn(),
     theme: () => themeFn(),
+    runTimeouts: async () => {
+      for (const fn of timeouts.splice(0)) fn();
+      await settle();
+    },
+    setMarkers: (m: { problems?: EditorProblem[]; changes?: EditorChange[]; selections?: EditorSelection[]; folds?: EditorFold[]; softWrap?: boolean; rows?: number[] }) => {
+      if (m.problems) problems = m.problems;
+      if (m.changes) changes = m.changes;
+      if (m.selections) selections = m.selections;
+      if (m.folds) folds = m.folds;
+      if (m.rows) rows = m.rows;
+      if (m.softWrap !== undefined) softWrap = m.softWrap;
+    },
     resolvePending: () => {
       for (const p of pending.splice(0)) p.resolve(Array.from({ length: p.to - p.from }, () => [SPAN]));
     },
@@ -169,10 +252,41 @@ describe("start", () => {
     expect(h.ctx.fills.some((f) => f.style === SPAN.color)).toBe(true);
   });
 
+  it("reads the markers of a new file", async () => {
+    const h = harness();
+    h.start();
+    await h.settle();
+    expect(h.log).toContain("problems");
+    expect(h.log).toContain("changes");
+    expect(h.log).toContain("selections");
+    expect(h.log).toContain("folded");
+    expect(h.wrappedCalls).toEqual([[0, 100]]);
+  });
+
+  it("draws without the API 1.19 calls an older host does not answer", async () => {
+    const h = harness({ api: false });
+    h.start();
+    await h.settle();
+    expect(h.log.filter((l) => /problems|changes|selections|wrapped|folded/.test(l))).toEqual([]);
+    expect(h.ctx.fills.some((f) => f.style === SPAN.color)).toBe(true);
+    h.emit("pointerdown", { offsetY: 5, pointerId: 1 });
+    expect(h.scrollCalls.length).toBe(1);
+  });
+
   it("clears the map when the group shows no editor", async () => {
     const h = harness();
     h.start();
     await h.settle();
+    h.setMarkers({
+      problems: [{ line: 1, lastLine: 1, severity: "error" }],
+      changes: [{ line: 1, lastLine: 1, kind: "modified" }],
+      selections: [{ anchor: { line: 1, column: 0 }, head: { line: 1, column: 0 } }],
+    });
+    for (const fn of h.handlers.problems) fn([{ line: 1, lastLine: 1, severity: "error" }]);
+    for (const fn of h.handlers.changes) fn([{ line: 1, lastLine: 1, kind: "modified" }]);
+    for (const fn of h.handlers.selections) fn([{ anchor: { line: 1, column: 0 }, head: { line: 1, column: 0 } }]);
+    await h.settle();
+    expect(h.ctx.fills.some((f) => f.style === "rgb(219, 86, 86)")).toBe(true);
     h.ctx.fills.length = 0;
     h.setTarget(null);
     for (const fn of h.handlers.target) fn(null);
@@ -181,6 +295,50 @@ describe("start", () => {
     expect(h.ctx.clears.at(-1)).toEqual([0, 0, 120, 300]);
     h.emit("pointerdown", { offsetY: 50, pointerId: 1 });
     expect(h.scrollCalls).toEqual([]);
+  });
+
+  it("follows the caret and the VCS lane as the editor reports them", async () => {
+    const h = harness();
+    h.start();
+    await h.settle();
+    h.ctx.fills.length = 0;
+    for (const fn of h.handlers.selections) fn([{ anchor: { line: 4, column: 3 }, head: { line: 4, column: 3 } }]);
+    for (const fn of h.handlers.changes) fn([{ line: 4, lastLine: 6, kind: "added" }]);
+    await h.settle();
+    expect(h.ctx.fills).toContainEqual({ x: 6, y: 12, w: 1, h: 3, style: "rgb(220, 222, 226)", alpha: 1 });
+    expect(h.ctx.fills).toContainEqual({ x: 0, y: 12, w: 3, h: 9, style: "rgb(60, 160, 90)", alpha: 1 });
+  });
+
+  it("applies a fold at once and reads the wrapped rows after the layout settles", async () => {
+    const h = harness({ lines: 20, softWrap: true, height: 120 });
+    h.start();
+    await h.settle();
+    h.wrappedCalls.length = 0;
+    h.setMarkers({ folds: [{ fromLine: 2, toLine: 9 }] });
+    for (const fn of h.handlers.layout) fn({ folded: [{ fromLine: 2, toLine: 9 }], softWrap: true });
+    expect(h.wrappedCalls).toEqual([]);
+    await h.runTimeouts();
+    expect(h.wrappedCalls).toEqual([[0, 20]]);
+  });
+
+  it("stops reading rows when soft wrap turns off", async () => {
+    const h = harness({ lines: 20, softWrap: true });
+    h.start();
+    await h.settle();
+    h.wrappedCalls.length = 0;
+    for (const fn of h.handlers.layout) fn({ folded: [], softWrap: false });
+    await h.runTimeouts();
+    expect(h.wrappedCalls).toEqual([]);
+  });
+
+  it("refetches only the invalidated range", async () => {
+    const h = harness();
+    h.start();
+    await h.settle();
+    h.highlightCalls.length = 0;
+    for (const fn of h.handlers.highlights) fn({ fromLine: 10, toLine: 20 });
+    await h.settle();
+    expect(h.highlightCalls).toEqual([[10, 20]]);
   });
 
   it("fetches a long slice in bridge-sized chunks and dedupes in-flight loads", async () => {
@@ -204,16 +362,6 @@ describe("start", () => {
       [2000, 3334],
     ]);
     expect(h.pending).toEqual([]);
-  });
-
-  it("refetches only the invalidated range", async () => {
-    const h = harness();
-    h.start();
-    await h.settle();
-    h.highlightCalls.length = 0;
-    for (const fn of h.handlers.highlights) fn({ fromLine: 10, toLine: 20 });
-    await h.settle();
-    expect(h.highlightCalls).toEqual([[10, 20]]);
   });
 
   it("drops a load that finishes after an edit bumped the version", async () => {
@@ -250,9 +398,9 @@ describe("start", () => {
     for (const fn of h.handlers.change) fn({ version: 9, text: "x\ny\nz" });
     await h.settle();
     expect(h.ctx.fills.filter((f) => f.alpha === 0.2)).toEqual([
-      { x: 0, y: 0, w: 1, h: 2.5, style: "rgb(120, 120, 120)", alpha: 0.2 },
-      { x: 0, y: 3, w: 1, h: 2.5, style: "rgb(120, 120, 120)", alpha: 0.2 },
-      { x: 0, y: 6, w: 1, h: 2.5, style: "rgb(120, 120, 120)", alpha: 0.2 },
+      { x: 3, y: 0, w: 1, h: 2.5, style: "rgb(120, 120, 120)", alpha: 0.2 },
+      { x: 3, y: 3, w: 1, h: 2.5, style: "rgb(120, 120, 120)", alpha: 0.2 },
+      { x: 3, y: 6, w: 1, h: 2.5, style: "rgb(120, 120, 120)", alpha: 0.2 },
     ]);
     for (const fn of h.handlers.highlights) fn({ fromLine: 0, toLine: 3 });
     await h.settle();

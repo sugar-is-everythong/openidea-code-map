@@ -1,11 +1,24 @@
 id = "sugar-is-everythong.code-map"
 name = "Code Map 代码地图"
-version = "0.1.0"
-description = "A minimap beside every text editor: real syntax colours, a translucent block for the visible area, drag or click to jump, wheel scrolls the editor. 每个文本编辑器旁的代码缩略图：真实语法着色，半透明色块标示可见区域，拖拽或点击跳转，滚轮滚动编辑器。"
+version = "0.2.0"
+description = "A minimap beside every text editor: real syntax colours, caret and selection marks, error and change lanes, a translucent block for the visible area, drag or click to jump, wheel scrolls the editor. 每个文本编辑器旁的代码缩略图：真实语法着色、光标与选区标记、错误与改动色条、半透明色块标示可见区域，拖拽或点击跳转，滚轮滚动编辑器。"
+# Shown under Settings › Plugins › What's New; rendered as Markdown.
+change-notes = """
+- **真实行高**：地图改按编辑器的**视觉行**绘制，而不是按物理行 —— 软换行的行占几行就画几行，被折叠隐藏的行一行都不占，可见区域色块也随之对齐。
+- 所以在编辑器里开了软换行的 **markdown** 文件，地图会出现**特别高的色块**：一个折成 8 行的段落就是 8 行高的块，和编辑器里它实际占的高度一致，不是画错了。
+- 新增错误/警告色条、Git 改动色条、光标与选区标记，缩进按编辑器的 `tabSize` 展开；需要插件 API 1.19，旧 IDE 请用 0.1.x。
+- **Real row heights**: the map is drawn per *visual row* instead of per line, so a soft-wrapped line takes as many rows as the editor gives it and a folded-away line takes none; the viewport block lines up with them.
+- That is why a **Markdown** file, which the editor soft-wraps, now shows **unusually tall bands**: a paragraph wrapped over 8 rows is a block 8 rows tall — the height it really has on screen, not a rendering bug.
+- Adds the error/warning and VCS-change lanes, caret and selection marks, and expands tabs by the editor's `tabSize`; needs plugin API 1.19 — stay on 0.1.x for older IDEs.
+"""
 authors = ["sugar-is-everythong"]
 license = "Apache-2.0"
 categories = ["tools"]
-engines.openidea = "^1.10"
+# Must be SVG: the host reads it as text and sanitises it (≤16 KiB). `icon-dark` is the dark-theme variant.
+icon = "icon.svg"
+# The markers (problems, changes, selections, wrapped rows) need API 1.19; on an
+# older IDE the panel answers nothing and only the plain map is drawn.
+engines.openidea = "^1.19"
 
 [capabilities]
 required = ["editor.read"]
