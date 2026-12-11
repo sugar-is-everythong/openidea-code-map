@@ -5,10 +5,10 @@ description = "A minimap beside every text editor: real syntax colours, caret an
 # Shown under Settings › Plugins › What's New; rendered as Markdown.
 change-notes = """
 - **设置面板**：新增插件设置（wasm 侧持久化）——每行像素、真实视觉行开关、大文件降级/隐藏、悬停预览开关与样式，改动即时生效。
-- **悬停代码预览**：鼠标在地图上停留，地图左侧弹出语法高亮的代码卡片（overlay 实现，右缘透明让位给编辑器）。
+- **悬停代码预览**：鼠标在地图上停留，弹出语法高亮的代码卡片（overlay 实现），纵向实时跟随鼠标、焦点行对准指针。横向暂不能实时对齐地图——当前 IDE API 还无法让沙箱面板获知自己在窗口里的真实位置，故卡片横向钉在窗口右缘、与地图的距离先用 gap 设置手动调节；待宿主开放面板几何 API 后再改为实时跟随。
 - 着色整体调浅：语法色 70% 不透明度、暗行文字 16%，观感更清爽。
 - **Settings panel**: per-row pixels, a real-visual-rows toggle (fixed height per physical line — no more giant markdown bands), large-file degrade/hide, and hover-lens options, applied live.
-- **Hover code lens**: resting the pointer on the map pops a syntax-highlighted card to the left of the minimap (host overlay).
+- **Hover code lens**: resting the pointer on the map pops a syntax-highlighted card (host overlay) that follows the pointer vertically, the focused line at hand height. Horizontal alignment to the map is not live yet — the current IDE API cannot tell a sandboxed panel its real position in the window, so the card is pinned to the window's right edge and the distance to the map is set manually via the gap option. It will track the map once the host exposes panel geometry.
 - Lighter colours overall: syntax at 70% alpha, muted text at 16%.
 """
 authors = ["sugar-is-everythong"]
