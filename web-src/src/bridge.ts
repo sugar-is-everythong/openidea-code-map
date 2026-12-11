@@ -118,8 +118,17 @@ export interface FrameTheme {
 export interface OpenideaBridge {
   readonly theme: FrameTheme | null;
   onThemeChange(fn: (theme: FrameTheme) => void): void;
+  /** The plugin's wasm code (only when it ships a component). */
+  postMessage?(raw: string): void;
+  onMessage?(fn: (raw: string) => void): void;
   /** Only present in an editor panel (`?openidea=editor-panel`). */
   editor?: EditorBridge;
+  /** Only present in an overlay (`?openidea=overlay`). */
+  overlay?: {
+    get(): Promise<{ anchor: string; width: number; height: number }>;
+    /** Anchors are the nine workbench positions; sizes clamp to 40–800 and the window. */
+    place(args: { anchor?: string; width?: number; height?: number }): Promise<{ anchor: string; width: number; height: number }>;
+  };
 }
 
 /** A theme colour as the IDE resolved it, e.g. `rgb(122, 130, 141)`. */

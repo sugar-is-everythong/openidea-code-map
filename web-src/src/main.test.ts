@@ -42,7 +42,7 @@ interface Pending {
 }
 
 function harness(
-  opts: { manual?: boolean; height?: number; lines?: number; api?: boolean; softWrap?: boolean } = {},
+  opts: { manual?: boolean; height?: number; lines?: number; api?: boolean; softWrap?: boolean; bridge?: boolean } = {},
 ) {
   const lines = opts.lines ?? 100;
   const modern = opts.api !== false;
@@ -53,6 +53,8 @@ function harness(
   const scrollCalls: number[] = [];
   const scrollByCalls: number[] = [];
   const captures: number[] = [];
+  const sent: Array<Record<string, unknown>> = [];
+  const messageHandlers: Array<(raw: string) => void> = [];
   const handlers = {
     target: [] as Array<(t: EditorTarget | null) => void>,
     change: [] as Array<(s: DocumentState) => void>,
@@ -182,6 +184,16 @@ function harness(
       themeFn = fn;
     },
     dpr: () => 1,
+    ...(opts.bridge
+      ? {
+          postMessage: (raw: string) => {
+            sent.push(JSON.parse(raw) as Record<string, unknown>);
+          },
+          onMessage: (fn: (raw: string) => void) => {
+            messageHandlers.push(fn);
+          },
+        }
+      : {}),
   };
 
   const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -202,6 +214,10 @@ function harness(
     ctx,
     log,
     pending,
+    sent,
+    sendConfig: (config: Record<string, unknown>) => {
+      for (const fn of messageHandlers) fn(JSON.stringify({ op: "config", config }));
+    },
     highlightCalls,
     wrappedCalls,
     scrollCalls,
@@ -397,10 +413,10 @@ describe("start", () => {
     h.ctx.fills.length = 0;
     for (const fn of h.handlers.change) fn({ version: 9, text: "x\ny\nz" });
     await h.settle();
-    expect(h.ctx.fills.filter((f) => f.alpha === 0.2)).toEqual([
-      { x: 3, y: 0, w: 1, h: 2.5, style: "rgb(120, 120, 120)", alpha: 0.2 },
-      { x: 3, y: 3, w: 1, h: 2.5, style: "rgb(120, 120, 120)", alpha: 0.2 },
-      { x: 3, y: 6, w: 1, h: 2.5, style: "rgb(120, 120, 120)", alpha: 0.2 },
+    expect(h.ctx.fills.filter((f) => f.alpha === 0.16)).toEqual([
+      { x: 3, y: 0, w: 1, h: 2.5, style: "rgb(120, 120, 120)", alpha: 0.16 },
+      { x: 3, y: 3, w: 1, h: 2.5, style: "rgb(120, 120, 120)", alpha: 0.16 },
+      { x: 3, y: 6, w: 1, h: 2.5, style: "rgb(120, 120, 120)", alpha: 0.16 },
     ]);
     for (const fn of h.handlers.highlights) fn({ fromLine: 0, toLine: 3 });
     await h.settle();
@@ -468,5 +484,101 @@ describe("start", () => {
     h.flush();
     h.resize();
     expect(h.queue.length).toBe(1);
+  });
+
+  const mutedYs = (ctx: ReturnType<typeof fakeCtx>) => [
+    ...new Set(ctx.fills.filter((f) => f.style === "rgb(120, 120, 120)").map((f) => f.y)),
+  ].sort((a, b) => a - b);
+
+  it("announces ready, then redraws at the configured pixels per row", async () => {
+    const h = harness({ bridge: true });
+    h.start();
+    await h.settle();
+    expect(h.sent[0]).toEqual({ op: "ready" });
+    expect(mutedYs(h.ctx)[1]).toBe(3);
+    h.ctx.fills.length = 0;
+    h.sendConfig({ pixelsPerRow: 6 });
+    await h.settle();
+    expect(mutedYs(h.ctx)[1]).toBe(6);
+  });
+
+  it("opens the lens on a resting pointer and closes it on leave", async () => {
+    const h = harness({ bridge: true });
+    h.start();
+    await h.settle();
+    h.sent.length = 0;
+    h.emit("pointermove", { offsetY: 12, pointerId: 1 });
+    await h.runTimeouts();
+    const show = h.sent.find((m) => m.op === "lens-show") as unknown as {
+      focusLine: number;
+      fileName: string;
+      anchor: string;
+      width: number;
+      gap: number;
+      y: number;
+      items: Array<{ line: number; isFocus: boolean }>;
+    };
+    expect(show.focusLine).toBe(4);
+    expect(show.fileName).toBe("a.rs");
+    expect(show.anchor).toBe("top-right");
+    expect(show.width).toBe(360);
+    expect(show.gap).toBe(160);
+    expect(show.y).toBe(12);
+    expect(show.items).toHaveLength(9);
+    expect(show.items[4].isFocus).toBe(true);
+    h.emit("pointerleave", { offsetY: 0, pointerId: 1 });
+    expect(h.sent.some((m) => m.op === "lens-hide")).toBe(true);
+  });
+
+  it("slides the open lens with the pointer", async () => {
+    const h = harness({ bridge: true });
+    h.start();
+    await h.settle();
+    h.sent.length = 0;
+    h.emit("pointermove", { offsetY: 12, pointerId: 1 });
+    await h.runTimeouts();
+    expect(h.sent.filter((m) => m.op === "lens-show")).toHaveLength(1);
+    h.sent.length = 0;
+    h.emit("pointermove", { offsetY: 42, pointerId: 1 });
+    await h.settle();
+    const next = h.sent.filter((m) => m.op === "lens-show");
+    expect(next).toHaveLength(1);
+    expect(next[0]!.y).toBe(42);
+    expect(next[0]!.focusLine).toBe(14);
+    h.sent.length = 0;
+    h.emit("pointermove", { offsetY: 43, pointerId: 1 }); // same line, <3px drift: no resend
+    await h.settle();
+    expect(h.sent.filter((m) => m.op === "lens-show")).toHaveLength(0);
+  });
+
+  it("degrades a large file, then reports it hidden when the mode says so", async () => {
+    const h = harness({ bridge: true, lines: 60 });
+    h.start();
+    await h.settle();
+    h.sent.length = 0;
+    h.ctx.fills.length = 0;
+    h.sendConfig({ largeFileLimit: 10, largeFileMode: "degrade" });
+    await h.settle();
+    expect(h.ctx.fills.filter((f) => f.style === "rgb(120, 120, 120)" || f.style === SPAN.color)).toEqual([]);
+    h.emit("pointermove", { offsetY: 12, pointerId: 1 });
+    await h.runTimeouts();
+    expect(h.sent.some((m) => m.op === "lens-show")).toBe(false);
+    h.sendConfig({ largeFileMode: "hide" });
+    expect(h.sent).toEqual([{ op: "state", hide: true }]);
+    h.sendConfig({ largeFileLimit: 0 });
+    expect(h.sent.at(-1)).toEqual({ op: "state", hide: false });
+  });
+
+  it("stops asking for rows when real visual rows is off, and refetches on", async () => {
+    const h = harness({ bridge: true, softWrap: true });
+    h.start();
+    await h.settle();
+    expect(h.wrappedCalls).toEqual([[0, 100]]);
+    h.sendConfig({ realVisualRows: false });
+    await h.settle();
+    expect(h.wrappedCalls).toEqual([[0, 100]]);
+    h.sendConfig({ realVisualRows: true });
+    await h.runTimeouts();
+    expect(h.wrappedCalls.length).toBe(2);
   });
 });

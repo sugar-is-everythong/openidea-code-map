@@ -46,6 +46,7 @@ describe("layout", () => {
       L: 1,
       vRows: 0,
       total: 1,
+      px: 3,
     });
   });
 

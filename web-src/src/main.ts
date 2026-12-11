@@ -12,12 +12,15 @@ import {
   frameTopToLine,
   layout,
   resizeRows,
+  rowToLine,
   setFolds,
   setWrapped,
   type RowModel,
   type ViewState,
 } from "./map";
 import { paint, type PaintContext } from "./render";
+import { DEFAULT_CONFIG, normalizeConfig, type Config } from "./config";
+import { sliceLens } from "./lens";
 
 export interface PointerLike {
   offsetY: number;
@@ -38,7 +41,7 @@ export interface CanvasLike {
   setPointerCapture(id: number): void;
   addEventListener(type: "wheel", fn: (e: WheelLike) => void, opts: { passive: boolean }): void;
   addEventListener(
-    type: "pointerdown" | "pointermove" | "pointerup" | "pointercancel",
+    type: "pointerdown" | "pointermove" | "pointerup" | "pointercancel" | "pointerleave",
     fn: (e: PointerLike) => void,
   ): void;
 }
@@ -53,10 +56,15 @@ export interface Deps {
   observeResize: (fn: () => void) => void;
   onThemeChange: (fn: () => void) => void;
   dpr: () => number;
+  /** The plugin's wasm side, when the installed build ships one. */
+  postMessage?: (raw: string) => void;
+  onMessage?: (fn: (raw: string) => void) => void;
 }
 
 /** How long to wait after a layout change before the rows of the whole file are read again. */
 export const ROWS_GAP = 200;
+/** How long the pointer must rest over the map before the lens opens. */
+export const HOVER_MS = 140;
 
 export function start(deps: Deps): void {
   const { canvas, editor } = deps;
@@ -67,6 +75,16 @@ export function start(deps: Deps): void {
   let changes: EditorChange[] = [];
   let selections: EditorSelection[] = [];
   let tab = 1;
+  let cfg: Config = { ...DEFAULT_CONFIG };
+  let degraded = false;
+  let hiddenBySize = false;
+  let fileName = "";
+  let hoverY: number | null = null;
+  let hoverScheduled = false;
+  let lensLine = -1;
+  let lensShown = false;
+  let lensY = 0;
+  let lensFollowQueued = false;
   const loading = new Set<string>();
   let view: ViewState | null = null;
   let drag: { grab: number } | null = null;
@@ -95,7 +113,7 @@ export function start(deps: Deps): void {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const l = view ? layout(view, H, rows) : null;
+    const l = view ? layout(view, H, rows, cfg.pixelsPerRow) : null;
     const missing = paint(ctx, {
       W,
       H,
@@ -107,6 +125,8 @@ export function start(deps: Deps): void {
       changes,
       selections,
       tab,
+      px: cfg.pixelsPerRow,
+      degrade: degraded,
       muted: deps.themeVar("--openidea-fg-muted"),
       accent: deps.themeVar("--openidea-accent"),
       border: deps.themeVar("--openidea-border"),
@@ -137,7 +157,10 @@ export function start(deps: Deps): void {
     } finally {
       loading.delete(key);
     }
-    if (gen === generation && view && view.version === target) redraw();
+    if (gen === generation && view && view.version === target) {
+      if (lensLine >= 0 && cfg.showHoverLens) showLens(lensLine); // cached spans arrived: re-send them
+      redraw();
+    }
   }
 
   /** The rows every line takes: read after a burst of layout changes settles. */
@@ -151,7 +174,7 @@ export function start(deps: Deps): void {
   }
 
   async function syncRows(): Promise<void> {
-    if (!editor.wrapped) return;
+    if (!cfg.realVisualRows || !editor.wrapped) return;
     if (rowsBusy) {
       rowsAgain = true;
       return;
@@ -191,6 +214,84 @@ export function start(deps: Deps): void {
     redraw();
   }
 
+  function reportHidden(hide: boolean): void {
+    if (hide === hiddenBySize) return;
+    hiddenBySize = hide;
+    deps.postMessage?.(JSON.stringify({ op: "state", hide }));
+  }
+
+  /** The large-file rules: a file past the limit degrades to lanes-only, or reports itself hidden. */
+  function applySizeRules(): void {
+    const over = cfg.largeFileLimit > 0 && rows.lineCount > cfg.largeFileLimit;
+    degraded = over && cfg.largeFileMode === "degrade";
+    if (over) hideLens();
+    reportHidden(over && cfg.largeFileMode === "hide");
+    redraw();
+  }
+
+  function hoveredLine(y: number): number | null {
+    if (!view || !text.length) return null;
+    const l = layout(view, canvas.clientHeight, rows, cfg.pixelsPerRow);
+    const line = Math.floor(rowToLine(rows, (l.offset + y) / cfg.pixelsPerRow));
+    return Math.min(text.length - 1, Math.max(0, line));
+  }
+
+  function showLens(focusLine: number): void {
+    if (!deps.postMessage) return;
+    const slice = sliceLens(text, focusLine, cfg.hoverLensLines, tab, colors);
+    if (!slice.items.length) return;
+    lensLine = focusLine;
+    lensShown = true;
+    if (hoverY !== null) lensY = hoverY;
+    deps.postMessage(
+      JSON.stringify({
+        op: "lens-show",
+        fileName,
+        focusLine: slice.focusLine,
+        anchor: cfg.hoverLensAnchor,
+        width: cfg.hoverLensWidth,
+        gap: cfg.hoverLensGap,
+        y: lensY,
+        items: slice.items,
+      }),
+    );
+    // Only chase colours this slice actually lacks: the reply re-sends the
+    // lens, and a load on every reply would ping-pong forever.
+    if (slice.items.some((it) => !colors.has(it.line))) void load(slice.startLine, slice.endLine);
+  }
+
+  function hideLens(): void {
+    lensLine = -1;
+    if (!lensShown) return;
+    lensShown = false;
+    deps.postMessage?.(JSON.stringify({ op: "lens-hide" }));
+  }
+
+  /** The lens opens once the pointer has rested; the payload then follows the hovered line. */
+  function scheduleLens(): void {
+    if (!cfg.showHoverLens || !view || degraded || hoverY === null || hoverScheduled) return;
+    hoverScheduled = true;
+    deps.delay(() => {
+      hoverScheduled = false;
+      if (hoverY === null || drag || degraded || !cfg.showHoverLens) return;
+      const line = hoveredLine(hoverY);
+      if (line === null || line === lensLine) return;
+      showLens(line);
+    }, HOVER_MS);
+  }
+
+  /** Once open, the lens tracks the pointer: line changes or a few pixels of drift re-send it. */
+  function followLens(): void {
+    if (lensFollowQueued) return;
+    lensFollowQueued = true;
+    deps.raf(() => {
+      lensFollowQueued = false;
+      if (!lensShown || drag || degraded || hoverY === null || !cfg.showHoverLens) return;
+      const line = hoveredLine(hoverY);
+      if (line !== null && (line !== lensLine || Math.abs(hoverY - lensY) >= 3)) showLens(line);
+    });
+  }
+
   async function reload(): Promise<void> {
     generation++;
     const gen = generation;
@@ -202,21 +303,28 @@ export function start(deps: Deps): void {
     changes = [];
     selections = [];
     rowsAgain = false;
+    hideLens();
     if (!target) {
       view = null;
+      fileName = "";
       rows = createRows(0);
+      degraded = false;
+      reportHidden(false);
       return redraw();
     }
     const doc = await editor.document.get();
     if (gen !== generation) return;
     text = doc.text.split("\n");
     tab = target.tabSize ?? 1;
+    fileName = target.path.split(/[\\/]/).pop() ?? target.path;
     view = Object.assign(await editor.viewport(), { version: target.version });
     rows = createRows(Math.max(target.lineCount, text.length));
     setFolds(rows, (await editor.folded?.()) ?? []);
     redraw();
-    void syncRows();
+    if (cfg.realVisualRows) void syncRows();
+    else setWrapped(rows, 0, null);
     void syncMarkers();
+    applySizeRules();
   }
 
   editor.onTarget(() => void reload());
@@ -226,6 +334,7 @@ export function start(deps: Deps): void {
     if (text.length !== rows.lineCount) {
       rows = resizeRows(rows, text.length);
       scheduleRows();
+      applySizeRules();
     }
     redraw();
   });
@@ -255,7 +364,7 @@ export function start(deps: Deps): void {
   });
   editor.onLayout?.(({ folded, softWrap }) => {
     setFolds(rows, folded);
-    if (softWrap) scheduleRows();
+    if (softWrap && cfg.realVisualRows) scheduleRows();
     else setWrapped(rows, 0, null);
     redraw();
   });
@@ -264,12 +373,13 @@ export function start(deps: Deps): void {
 
   function scrollToFrameTop(frameTop: number): void {
     if (!view) return;
-    void editor.scrollTo(frameTopToLine(layout(view, canvas.clientHeight, rows), frameTop, rows));
+    void editor.scrollTo(frameTopToLine(layout(view, canvas.clientHeight, rows, cfg.pixelsPerRow), frameTop, rows));
   }
 
   canvas.addEventListener("pointerdown", (e) => {
     if (!view) return;
-    const { top, height } = layout(view, canvas.clientHeight, rows);
+    hideLens();
+    const { top, height } = layout(view, canvas.clientHeight, rows, cfg.pixelsPerRow);
     const grab = e.offsetY >= top && e.offsetY <= top + height ? e.offsetY - top : height / 2;
     drag = { grab };
     try {
@@ -280,7 +390,17 @@ export function start(deps: Deps): void {
     scrollToFrameTop(e.offsetY - grab);
   });
   canvas.addEventListener("pointermove", (e) => {
-    if (drag) scrollToFrameTop(e.offsetY - drag.grab);
+    if (drag) {
+      scrollToFrameTop(e.offsetY - drag.grab);
+      return;
+    }
+    hoverY = e.offsetY;
+    if (lensShown) followLens();
+    else scheduleLens();
+  });
+  canvas.addEventListener("pointerleave", () => {
+    hoverY = null;
+    hideLens();
   });
   const stop = () => {
     drag = null;
@@ -297,12 +417,34 @@ export function start(deps: Deps): void {
     { passive: false },
   );
 
+  deps.onMessage?.((raw) => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    const msg = parsed as { op?: unknown; config?: unknown };
+    if (!msg || msg.op !== "config") return;
+    const before = cfg;
+    cfg = normalizeConfig(msg.config, cfg);
+    if (before.realVisualRows !== cfg.realVisualRows) {
+      if (cfg.realVisualRows) scheduleRows();
+      else setWrapped(rows, 0, null);
+    }
+    if (!cfg.showHoverLens) hideLens();
+    if (before.largeFileLimit !== cfg.largeFileLimit || before.largeFileMode !== cfg.largeFileMode) applySizeRules();
+    else redraw();
+  });
+  deps.postMessage?.(JSON.stringify({ op: "ready" }));
+
   void reload();
 }
 
 if (typeof document !== "undefined" && typeof window !== "undefined") {
   const canvas = document.getElementById("map");
   const editor = window.openidea?.editor;
+  const frame = window.openidea;
   if (canvas instanceof HTMLCanvasElement && editor) {
     start({
       canvas,
@@ -315,8 +457,10 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
       observeResize: (fn) => {
         new ResizeObserver(fn).observe(canvas);
       },
-      onThemeChange: (fn) => window.openidea?.onThemeChange(fn),
+      onThemeChange: (fn) => frame?.onThemeChange(fn),
       dpr: () => window.devicePixelRatio || 1,
+      postMessage: frame?.postMessage ? (raw) => frame.postMessage?.(raw) : undefined,
+      onMessage: frame?.onMessage ? (fn) => frame.onMessage?.(fn) : undefined,
     });
   }
 }

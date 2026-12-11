@@ -1,0 +1,71 @@
+{
+  "properties": {
+    "enabled": {
+      "type": "boolean",
+      "title": "显示代码地图",
+      "description": "在每个文本编辑器右侧显示缩略图。关闭后所有面板隐藏。",
+      "default": true
+    },
+    "pixelsPerRow": {
+      "type": "string",
+      "title": "每行像素",
+      "description": "地图中一行占的高度。越小越紧凑，越大越容易辨认结构。",
+      "enum": ["2", "3", "4", "5", "6"],
+      "default": "3"
+    },
+    "realVisualRows": {
+      "type": "boolean",
+      "title": "按真实视觉行绘制",
+      "description": "开启时软换行的行占几行就画几行、折叠隐藏的行不占行；关闭时每个物理行固定占「每行像素」的高度，长段落不再出现超高色块。",
+      "default": true
+    },
+    "largeFileLimit": {
+      "type": "string",
+      "title": "大文件行数阈值",
+      "description": "超过该行数的文件按下面的策略处理；0 表示不限制。",
+      "enum": ["0", "10000", "50000", "100000", "200000", "500000"],
+      "default": "50000"
+    },
+    "largeFileMode": {
+      "type": "string",
+      "title": "大文件处理策略",
+      "description": "degrade：仍画出色条，但跳过逐行渲染；hide：直接隐藏该文件的地图。",
+      "enum": ["degrade", "hide"],
+      "default": "degrade"
+    },
+    "showHoverLens": {
+      "type": "boolean",
+      "title": "悬停代码预览",
+      "description": "鼠标在地图上停留时，在地图左侧弹出跟随鼠标的代码预览卡片。",
+      "default": true
+    },
+    "hoverLensLines": {
+      "type": "string",
+      "title": "预览行数",
+      "description": "预览卡片显示的代码行数，奇数让焦点行居中。",
+      "enum": ["5", "7", "9", "11", "13", "15", "17", "19", "21"],
+      "default": "9"
+    },
+    "hoverLensAnchor": {
+      "type": "string",
+      "title": "预览锚点（兜底）",
+      "description": "仅在宿主不支持跟随定位时生效：预览卡片吸附到工作台的哪个右侧位置。",
+      "enum": ["top-right", "middle-right", "bottom-right"],
+      "default": "top-right"
+    },
+    "hoverLensWidth": {
+      "type": "string",
+      "title": "预览宽度",
+      "description": "预览卡片的宽度（像素）。",
+      "enum": ["200", "240", "280", "320", "360", "420", "480", "560", "640"],
+      "default": "360"
+    },
+    "hoverLensGap": {
+      "type": "string",
+      "title": "预览与面板的间距",
+      "description": "预览卡片右缘到窗口右边缘的距离（像素）。右侧工具窗（或分屏）把地图挤向左时，调大这个值把卡片拉回地图左侧。",
+      "enum": ["0", "40", "80", "120", "160", "200", "240", "320", "400"],
+      "default": "160"
+    }
+  }
+}

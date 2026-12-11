@@ -30,6 +30,10 @@ export interface PaintInput {
   selections: EditorSelection[];
   /** Columns the editor gives a tab; 1 draws a tab as one column. */
   tab: number;
+  /** Pixels per visual row; the declared default is `LINE`. */
+  px?: number;
+  /** A file too large to colour: draw only the lanes, the selections and the frame. */
+  degrade?: boolean;
   muted: string;
   accent: string;
   border: string;
@@ -57,6 +61,11 @@ interface Geo {
 
 const SEVERITY = { weakWarning: 0, warning: 1, error: 2 } as const;
 
+/** Plain words stay a faint texture; colours read on top of them. */
+export const MUTED_ALPHA = 0.16;
+/** Syntax colours at full strength make the map heavy; blending with the editor background keeps it light. */
+export const TOKEN_ALPHA = 0.7;
+
 /**
  * Paints the visible slice of the file, its markers and the viewport frame.
  * Returns the half-open line range whose colours are still missing, or null
@@ -64,6 +73,7 @@ const SEVERITY = { weakWarning: 0, warning: 1, error: 2 } as const;
  */
 export function paint(ctx: PaintContext, input: PaintInput): [number, number] | null {
   const { W, H, l, text, colors, muted, accent, border, dragging, tab } = input;
+  const px = input.px ?? LINE;
   ctx.clearRect(0, 0, W, H);
   // The IDE draws the line on the editor side only; this one separates the map
   // from whatever sits to its right.
@@ -77,26 +87,26 @@ export function paint(ctx: PaintContext, input: PaintInput): [number, number] | 
   const geo: Geo = {
     first: 0,
     last: 0,
-    y: (line) => row(line) * LINE - offset,
-    h: (line) => Math.max(1, (row(line + 1) - row(line)) * LINE),
-    span: (from, to) => Math.max(0, row(to) - row(from)) * LINE,
+    y: (line) => row(line) * px - offset,
+    h: (line) => Math.max(1, (row(line + 1) - row(line)) * px),
+    span: (from, to) => Math.max(0, row(to) - row(from)) * px,
   };
-  const slice = visibleSlice(offset, H, text.length, input.rows);
+  const slice = visibleSlice(offset, H, text.length, input.rows, px);
   geo.first = slice.first;
   geo.last = slice.last;
 
   const missing: number[] = [];
-  for (let i = geo.first; i < geo.last; i++) {
+  if (!input.degrade) for (let i = geo.first; i < geo.last; i++) {
     if (row(i + 1) === row(i)) continue; // a fold hides the line, so it has no row
     const y = geo.y(i);
     const h = geo.h(i);
     const line = text[i] || "";
-    ctx.globalAlpha = 0.2;
+    ctx.globalAlpha = MUTED_ALPHA;
     ctx.fillStyle = muted;
     for (const word of line.matchAll(/\S+/g)) {
       ctx.fillRect(TEXT + columnX(line, word.index ?? 0, tab), y, word[0].length, h - 0.5);
     }
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = TOKEN_ALPHA;
     const spans = colors.get(i);
     if (!spans) {
       missing.push(i);
@@ -109,6 +119,7 @@ export function paint(ctx: PaintContext, input: PaintInput): [number, number] | 
       ctx.fillRect(x, y, TEXT + columnX(line, s.to, tab) - x, h - 0.5);
     }
   }
+  ctx.globalAlpha = 1;
 
   drawChanges(ctx, input, geo);
   drawProblems(ctx, input, geo);
@@ -168,7 +179,7 @@ function drawSelections(ctx: PaintContext, input: PaintInput, geo: Geo): void {
     if (from.line === to.line && from.column === to.column) {
       if (!ink || from.line < geo.first || from.line >= geo.last) continue;
       ctx.fillStyle = ink;
-      ctx.fillRect(TEXT + columnX(text[from.line] || "", from.column, tab), geo.y(from.line), 1, Math.max(geo.h(from.line), LINE));
+      ctx.fillRect(TEXT + columnX(text[from.line] || "", from.column, tab), geo.y(from.line), 1, Math.max(geo.h(from.line), input.px ?? LINE));
       continue;
     }
     ctx.fillStyle = accent;

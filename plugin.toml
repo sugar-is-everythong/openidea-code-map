@@ -1,15 +1,15 @@
 id = "sugar-is-everythong.code-map"
 name = "Code Map 代码地图"
-version = "0.2.0"
+version = "0.3.0"
 description = "A minimap beside every text editor: real syntax colours, caret and selection marks, error and change lanes, a translucent block for the visible area, drag or click to jump, wheel scrolls the editor. 每个文本编辑器旁的代码缩略图：真实语法着色、光标与选区标记、错误与改动色条、半透明色块标示可见区域，拖拽或点击跳转，滚轮滚动编辑器。"
 # Shown under Settings › Plugins › What's New; rendered as Markdown.
 change-notes = """
-- **真实行高**：地图改按编辑器的**视觉行**绘制，而不是按物理行 —— 软换行的行占几行就画几行，被折叠隐藏的行一行都不占，可见区域色块也随之对齐。
-- 所以在编辑器里开了软换行的 **markdown** 文件，地图会出现**特别高的色块**：一个折成 8 行的段落就是 8 行高的块，和编辑器里它实际占的高度一致，不是画错了。
-- 新增错误/警告色条、Git 改动色条、光标与选区标记，缩进按编辑器的 `tabSize` 展开；需要插件 API 1.19，旧 IDE 请用 0.1.x。
-- **Real row heights**: the map is drawn per *visual row* instead of per line, so a soft-wrapped line takes as many rows as the editor gives it and a folded-away line takes none; the viewport block lines up with them.
-- That is why a **Markdown** file, which the editor soft-wraps, now shows **unusually tall bands**: a paragraph wrapped over 8 rows is a block 8 rows tall — the height it really has on screen, not a rendering bug.
-- Adds the error/warning and VCS-change lanes, caret and selection marks, and expands tabs by the editor's `tabSize`; needs plugin API 1.19 — stay on 0.1.x for older IDEs.
+- **设置面板**：新增插件设置（wasm 侧持久化）——每行像素、真实视觉行开关、大文件降级/隐藏、悬停预览开关与样式，改动即时生效。
+- **悬停代码预览**：鼠标在地图上停留，地图左侧弹出语法高亮的代码卡片（overlay 实现，右缘透明让位给编辑器）。
+- 着色整体调浅：语法色 70% 不透明度、暗行文字 16%，观感更清爽。
+- **Settings panel**: per-row pixels, a real-visual-rows toggle (fixed height per physical line — no more giant markdown bands), large-file degrade/hide, and hover-lens options, applied live.
+- **Hover code lens**: resting the pointer on the map pops a syntax-highlighted card to the left of the minimap (host overlay).
+- Lighter colours overall: syntax at 70% alpha, muted text at 16%.
 """
 authors = ["sugar-is-everythong"]
 license = "Apache-2.0"
@@ -19,13 +19,37 @@ icon = "icon.svg"
 # The markers (problems, changes, selections, wrapped rows) need API 1.19; on an
 # older IDE the panel answers nothing and only the plain map is drawn.
 engines.openidea = "^1.19"
+wasm = "dist/plugin.wasm"
+activation = ["on-view:code-map", "on-view:code-lens", "on-event:settings-changed"]
 
 [capabilities]
-required = ["editor.read"]
+required = ["editor.read", "events"]
+
+[capabilities.reasons]
+"editor.read" = "读取当前编辑器已打开文件的行数与文本，用于绘制地图与悬停预览。Reads the open editor's line count and text to draw the map and the hover lens."
+"events" = "订阅设置变更事件，让设置面板的修改即时同步到地图。Subscribes to settings changes so the settings panel applies live."
 
 # One panel per editor group, at its right edge; the page reads the group's own
 # editor through the frame bridge, so no plugin code is needed.
+# `hidden` is set by the wasm relay: off-switch or the large-file hide rule.
 [[contributes.editorPanels]]
 id = "code-map"
 web = "web/index.html"
 width = 120
+when = "!plugin.sugar-is-everythong.code-map.hidden"
+
+# The hover lens card; `lensVisible` is raised when the panel sends a
+# lens-show and lowered on lens-hide. The frame's right side stays
+# transparent, which pins the visible card to the left of the minimap.
+[[contributes.overlays]]
+id = "code-lens"
+web = "web/lens.html"
+width = 560
+height = 220
+anchor = "top-right"
+interactive = false
+when = "plugin.sugar-is-everythong.code-map.lensVisible"
+
+[contributes.settings]
+title = "Code Map 代码地图"
+schema = "settings.schema.json"

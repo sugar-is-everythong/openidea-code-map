@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Code Map — Lens</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: transparent; /* the frame only shows what the card paints */
+      }
+      #card {
+        position: fixed;
+        top: 0; /* the script slides this to the pointer's height */
+        left: 0; /* the frame's right part is the transparent gap over the map */
+        display: flex;
+        flex-direction: column;
+        box-sizing: border-box;
+        background: var(--openidea-bg, #1e1f22);
+        border: 1px solid var(--openidea-border, #444);
+        border-radius: 6px;
+        box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+        font: 12px/18px ui-monospace, "Cascadia Mono", Consolas, monospace;
+        color: var(--openidea-fg, #d8d8d8);
+        overflow: hidden;
+      }
+      #header {
+        flex: none;
+        display: flex;
+        gap: 8px;
+        align-items: baseline;
+        padding: 4px 8px;
+        border-bottom: 1px solid var(--openidea-border, #444);
+        color: var(--openidea-fg-muted, #888);
+        white-space: nowrap;
+      }
+      #header b {
+        color: var(--openidea-fg, #d8d8d8);
+        font-weight: 600;
+      }
+      #lines {
+        flex: 1 1 auto;
+        overflow: hidden;
+        padding: 2px 0;
+      }
+      .row {
+        display: flex;
+        white-space: pre;
+      }
+      .row.focus {
+        background: color-mix(in srgb, var(--openidea-accent, #3574f0) 14%, transparent);
+      }
+      .ln {
+        flex: none;
+        width: 44px;
+        padding-right: 8px;
+        text-align: right;
+        color: var(--openidea-fg-muted, #888);
+        user-select: none;
+      }
+      .row.focus .ln {
+        color: var(--openidea-accent, #3574f0);
+      }
+      .code {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="card">
+      <div id="header"></div>
+      <div id="lines"></div>
+    </div>
+    <script type="module" src="./src/lensPage.ts"></script>
+  </body>
+</html>

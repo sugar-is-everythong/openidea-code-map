@@ -59,14 +59,14 @@ describe("paint", () => {
   it("draws faint word blocks past the change lane and reports missing colours", () => {
     const ctx = fakeCtx();
     expect(paint(ctx, input())).toEqual([0, 1]);
-    expect(ctx.fills.filter((f) => f.alpha === 0.2)).toEqual([
-      { x: 3, y: 0, w: 5, h: 2.5, style: MUTED, alpha: 0.2 },
-      { x: 9, y: 0, w: 5, h: 2.5, style: MUTED, alpha: 0.2 },
+    expect(ctx.fills.filter((f) => f.alpha === 0.16)).toEqual([
+      { x: 3, y: 0, w: 5, h: 2.5, style: MUTED, alpha: 0.16 },
+      { x: 9, y: 0, w: 5, h: 2.5, style: MUTED, alpha: 0.16 },
     ]);
     expect(ctx.fills[0]).toEqual(EDGE);
   });
 
-  it("draws coloured spans at full alpha and skips grey ones", () => {
+  it("draws coloured spans muted to token alpha and skips grey ones", () => {
     const ctx = fakeCtx();
     const colors = new Map<number, HighlightSpan[]>([
       [0, [
@@ -75,7 +75,7 @@ describe("paint", () => {
       ]],
     ]);
     expect(paint(ctx, input({ colors }))).toBeNull();
-    expect(ctx.fills).toContainEqual({ x: 3, y: 0, w: 5, h: 2.5, style: "rgb(200, 60, 60)", alpha: 1 });
+    expect(ctx.fills).toContainEqual({ x: 3, y: 0, w: 5, h: 2.5, style: "rgb(200, 60, 60)", alpha: 0.7 });
     expect(ctx.fills.some((f) => f.style === "rgb(120, 122, 124)")).toBe(false);
   });
 
@@ -83,8 +83,25 @@ describe("paint", () => {
     const ctx = fakeCtx();
     const colors = new Map<number, HighlightSpan[]>([[0, [{ from: 1, to: 4, color: "rgb(200, 60, 60)" }]]]);
     paint(ctx, input({ text: ["\tfoo"], colors, tab: 4 }));
-    expect(ctx.fills.filter((f) => f.alpha === 0.2)).toEqual([{ x: 7, y: 0, w: 3, h: 2.5, style: MUTED, alpha: 0.2 }]);
-    expect(ctx.fills).toContainEqual({ x: 7, y: 0, w: 3, h: 2.5, style: "rgb(200, 60, 60)", alpha: 1 });
+    expect(ctx.fills.filter((f) => f.alpha === 0.16)).toEqual([{ x: 7, y: 0, w: 3, h: 2.5, style: MUTED, alpha: 0.16 }]);
+    expect(ctx.fills).toContainEqual({ x: 7, y: 0, w: 3, h: 2.5, style: "rgb(200, 60, 60)", alpha: 0.7 });
+  });
+
+  it("stretches every row by the configured pixels per row", () => {
+    const ctx = fakeCtx();
+    paint(ctx, input({ px: 5, colors: new Map([[0, []]]) }));
+    expect(ctx.fills.filter((f) => f.style === MUTED)).toEqual([
+      { x: 3, y: 0, w: 5, h: 4.5, style: MUTED, alpha: 0.16 },
+      { x: 9, y: 0, w: 5, h: 4.5, style: MUTED, alpha: 0.16 },
+    ]);
+  });
+
+  it("leaves only the lanes, the frame and the marker bands when degraded", () => {
+    const ctx = fakeCtx();
+    const colors = new Map<number, HighlightSpan[]>([[0, [{ from: 0, to: 5, color: "rgb(200, 60, 60)" }]]]);
+    expect(paint(ctx, input({ degrade: true, colors, problems: [{ line: 0, lastLine: 0, severity: "error" }] }))).toBeNull();
+    expect(ctx.fills.filter((f) => f.style === MUTED || f.style === "rgb(200, 60, 60)")).toEqual([]);
+    expect(ctx.fills.some((f) => f.style === "rgb(219, 86, 86)")).toBe(true);
   });
 
   it("draws a wrapped line as tall as its rows and skips a hidden one", () => {
@@ -93,9 +110,9 @@ describe("paint", () => {
     const ctx = fakeCtx();
     paint(ctx, input({ rows, text: ["a", "b", "c"], colors: new Map([[0, []], [1, []], [2, []]]), l: layout(view({ lineCount: 3, lastLine: 3 }), 300, rows) }));
     expect(ctx.fills.filter((f) => f.style === MUTED)).toEqual([
-      { x: 3, y: 0, w: 1, h: 2.5, style: MUTED, alpha: 0.2 },
-      { x: 3, y: 3, w: 1, h: 8.5, style: MUTED, alpha: 0.2 },
-      { x: 3, y: 12, w: 1, h: 2.5, style: MUTED, alpha: 0.2 },
+      { x: 3, y: 0, w: 1, h: 2.5, style: MUTED, alpha: 0.16 },
+      { x: 3, y: 3, w: 1, h: 8.5, style: MUTED, alpha: 0.16 },
+      { x: 3, y: 12, w: 1, h: 2.5, style: MUTED, alpha: 0.16 },
     ]);
   });
 

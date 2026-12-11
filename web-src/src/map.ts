@@ -129,10 +129,12 @@ export interface Layout {
   /** Rows the frame covers, and rows the document has. */
   vRows: number;
   total: number;
+  /** Pixels each row takes in this layout. */
+  px: number;
 }
 
-export function layout(view: ViewState | null, H: number, m: RowModel | null = null): Layout {
-  if (!view) return { H, offset: 0, top: 0, height: 0, range: 1, visible: 0, L: 1, vRows: 0, total: 1 };
+export function layout(view: ViewState | null, H: number, m: RowModel | null = null, px = LINE): Layout {
+  if (!view) return { H, offset: 0, top: 0, height: 0, range: 1, visible: 0, L: 1, vRows: 0, total: 1, px };
   const L = Math.max(1, view.lineCount);
   const visible = Math.max(0, view.lastLine - view.firstLine);
   const scrollable = Math.max(1, view.scrollHeight - view.clientHeight);
@@ -140,19 +142,20 @@ export function layout(view: ViewState | null, H: number, m: RowModel | null = n
   const total = m ? m.total : L;
   const from = lineToRow(m, view.firstLine);
   const vRows = Math.max(0, lineToRow(m, view.lastLine) - from);
-  const mapH = total * LINE;
+  const mapH = total * px;
   const offset = p * Math.max(0, mapH - H);
-  const height = vRows * LINE;
+  const height = vRows * px;
   return {
     H,
     offset,
-    top: from * LINE - offset,
+    top: from * px - offset,
     height,
     range: Math.max(1, Math.min(H, mapH) - height),
     visible,
     L,
     vRows,
     total,
+    px,
   };
 }
 
@@ -169,9 +172,10 @@ export function visibleSlice(
   H: number,
   textLength: number,
   m: RowModel | null = null,
+  px = LINE,
 ): { first: number; last: number } {
-  const first = Math.max(0, Math.floor(rowToLine(m, offset / LINE)));
-  const last = Math.max(first, Math.min(textLength, Math.ceil(rowToLine(m, (offset + H) / LINE))));
+  const first = Math.max(0, Math.floor(rowToLine(m, offset / px)));
+  const last = Math.max(first, Math.min(textLength, Math.ceil(rowToLine(m, (offset + H) / px))));
   return { first, last };
 }
 

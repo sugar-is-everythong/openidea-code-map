@@ -14,5 +14,11 @@ export default defineConfig({
     target: "es2022",
     sourcemap: false,
     chunkSizeWarningLimit: 4096,
+    rollupOptions: {
+      input: {
+        main: path.resolve(import.meta.dirname, "index.html"),
+        lens: path.resolve(import.meta.dirname, "lens.html"),
+      },
+    },
   },
 });
