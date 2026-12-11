@@ -1,6 +1,6 @@
 //! Code Map: pushes the settings to the minimap panel page, owns the
-//! `hidden` / `lensVisible` `when` contexts the panel reports through, and
-//! relays hover-lens payloads verbatim from the panel to the lens overlay.
+//! `hidden` (`enabled=false` master switch) and `lensVisible` `when` contexts,
+//! and relays hover-lens payloads verbatim from the panel to the lens overlay.
 //!
 //! The wasm half stays (near) stateless: one instance serves every window,
 //! so the panel re-reports its per-editor state on each `ready`.
@@ -27,7 +27,6 @@ pub struct MapConfig {
     pub pixels_per_row: u32,
     pub real_visual_rows: bool,
     pub large_file_limit: u32,
-    pub large_file_mode: String,
     pub show_hover_lens: bool,
     pub hover_lens_lines: u32,
     pub hover_lens_anchor: String,
@@ -42,7 +41,6 @@ impl Default for MapConfig {
             pixels_per_row: 3,
             real_visual_rows: true,
             large_file_limit: 50_000,
-            large_file_mode: "degrade".into(),
             show_hover_lens: true,
             hover_lens_lines: 9,
             hover_lens_anchor: "top-right".into(),
@@ -76,11 +74,6 @@ impl MapConfig {
             pixels_per_row: setting_u32("pixelsPerRow", 2, 6, d.pixels_per_row),
             real_visual_rows: setting_bool("realVisualRows").unwrap_or(d.real_visual_rows),
             large_file_limit: setting_u32("largeFileLimit", 0, 500_000, d.large_file_limit),
-            large_file_mode: setting_enum(
-                "largeFileMode",
-                &["degrade", "hide"],
-                &d.large_file_mode,
-            ),
             show_hover_lens: setting_bool("showHoverLens").unwrap_or(d.show_hover_lens),
             hover_lens_lines: setting_u32("hoverLensLines", 5, 21, d.hover_lens_lines),
             hover_lens_anchor: setting_enum(
@@ -162,12 +155,6 @@ impl Views for CodeMap {
         };
         match payload.get("op").and_then(Value::as_str) {
             Some("ready") => push_config(),
-            // The panel owns the size rules for its own editor; the last
-            // report wins because split groups share one window-scoped context.
-            Some("state") => {
-                let hide = payload.get("hide").and_then(Value::as_bool).unwrap_or(false);
-                let _ = host::set_context(CTX_HIDDEN, hide || !MapConfig::load().enabled);
-            }
             Some("lens-show") if MapConfig::load().show_hover_lens => {
                 let _ = host::set_context(CTX_LENS_VISIBLE, true);
                 let _ = host::post_view_message(OVERLAY_LENS, &raw);
@@ -216,7 +203,6 @@ mod tests {
         host.set_setting("hoverLensAnchor", "\"left\"");
         host.set_setting("hoverLensWidth", "5000");
         host.set_setting("hoverLensGap", "80");
-        host.set_setting("largeFileMode", "\"nah\"");
         host.set_setting("realVisualRows", "false");
 
         let cfg = MapConfig::load();
@@ -226,7 +212,6 @@ mod tests {
         assert_eq!(cfg.hover_lens_anchor, "top-right");
         assert_eq!(cfg.hover_lens_width, 640);
         assert_eq!(cfg.hover_lens_gap, 80);
-        assert_eq!(cfg.large_file_mode, "degrade");
         assert!(!cfg.real_visual_rows);
     }
 
@@ -249,30 +234,40 @@ mod tests {
     }
 
     #[test]
-    fn disabled_setting_hides_panel_even_when_panel_reports_show() {
+    fn disabled_setting_hides_panel_and_panel_messages_cannot_show_it() {
         let host = install_host();
         host.set_setting("enabled", "false");
         let mut plugin = CodeMap;
         plugin.activate(&host.context("sugar-is-everythong.code-map")).unwrap();
         assert_eq!(flag(&host, CTX_HIDDEN), Some(true));
 
+        // The `state` channel is gone (0.3.1): legacy reports must not toggle hidden.
         send(&mut plugin, &host, r#"{"op":"state","hide":false}"#);
         assert_eq!(flag(&host, CTX_HIDDEN), Some(true));
 
-        send(&mut plugin, &host, r#"{"op":"state","hide":true}"#);
+        send(&mut plugin, &host, r#"{"op":"lens-show","items":[]}"#);
         assert_eq!(flag(&host, CTX_HIDDEN), Some(true));
     }
 
     #[test]
-    fn state_report_sets_hidden_from_size_rules() {
+    fn settings_turning_off_hover_lens_clears_the_overlay() {
         let host = install_host();
         let mut plugin = CodeMap;
         plugin.activate(&host.context("sugar-is-everythong.code-map")).unwrap();
 
-        send(&mut plugin, &host, r#"{"op":"state","hide":true}"#);
-        assert_eq!(flag(&host, CTX_HIDDEN), Some(true));
-        send(&mut plugin, &host, r#"{"op":"state","hide":false}"#);
-        assert_eq!(flag(&host, CTX_HIDDEN), Some(false));
+        send(&mut plugin, &host, r#"{"op":"lens-show","items":[]}"#);
+        assert_eq!(flag(&host, CTX_LENS_VISIBLE), Some(true));
+
+        host.set_setting("showHoverLens", "false");
+        plugin.handle_events(
+            &[Event::Other {
+                kind: "settings-changed".into(),
+                data: r#"["sugar-is-everythong.code-map.showHoverLens"]"#.into(),
+            }],
+            &host.invocation(),
+        );
+
+        assert_eq!(flag(&host, CTX_LENS_VISIBLE), Some(false));
     }
 
     #[test]

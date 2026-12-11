@@ -7,7 +7,6 @@
  * before plugin API 1.21).
  */
 
-export type LargeFileMode = "degrade" | "hide";
 export type LensAnchor = "top-right" | "middle-right" | "bottom-right";
 
 export interface Config {
@@ -15,7 +14,6 @@ export interface Config {
   pixelsPerRow: number;
   realVisualRows: boolean;
   largeFileLimit: number;
-  largeFileMode: LargeFileMode;
   showHoverLens: boolean;
   hoverLensLines: number;
   hoverLensAnchor: LensAnchor;
@@ -28,7 +26,6 @@ export const DEFAULT_CONFIG: Config = {
   pixelsPerRow: 3,
   realVisualRows: true,
   largeFileLimit: 50000,
-  largeFileMode: "degrade",
   showHoverLens: true,
   hoverLensLines: 9,
   hoverLensAnchor: "top-right",
@@ -58,7 +55,6 @@ export function normalizeConfig(raw: unknown, base: Config = DEFAULT_CONFIG): Co
     pixelsPerRow: int(r.pixelsPerRow, base.pixelsPerRow, 2, 6),
     realVisualRows: bool(r.realVisualRows, base.realVisualRows),
     largeFileLimit: int(r.largeFileLimit, base.largeFileLimit, 0, 500_000),
-    largeFileMode: oneOf(r.largeFileMode, ["degrade", "hide"] as const, base.largeFileMode),
     showHoverLens: bool(r.showHoverLens, base.showHoverLens),
     hoverLensLines: int(r.hoverLensLines, base.hoverLensLines, 5, 21),
     hoverLensAnchor: oneOf(r.hoverLensAnchor, ["top-right", "middle-right", "bottom-right"] as const, base.hoverLensAnchor),

@@ -77,7 +77,6 @@ export function start(deps: Deps): void {
   let tab = 1;
   let cfg: Config = { ...DEFAULT_CONFIG };
   let degraded = false;
-  let hiddenBySize = false;
   let fileName = "";
   let hoverY: number | null = null;
   let hoverScheduled = false;
@@ -214,18 +213,10 @@ export function start(deps: Deps): void {
     redraw();
   }
 
-  function reportHidden(hide: boolean): void {
-    if (hide === hiddenBySize) return;
-    hiddenBySize = hide;
-    deps.postMessage?.(JSON.stringify({ op: "state", hide }));
-  }
-
-  /** The large-file rules: a file past the limit degrades to lanes-only, or reports itself hidden. */
+  /** The large-file rule: a file past the limit degrades to lanes and markers only. It never unmounts the panel, so switching back to a small file restores the map. */
   function applySizeRules(): void {
-    const over = cfg.largeFileLimit > 0 && rows.lineCount > cfg.largeFileLimit;
-    degraded = over && cfg.largeFileMode === "degrade";
-    if (over) hideLens();
-    reportHidden(over && cfg.largeFileMode === "hide");
+    degraded = cfg.largeFileLimit > 0 && rows.lineCount > cfg.largeFileLimit;
+    if (degraded) hideLens();
     redraw();
   }
 
@@ -309,7 +300,6 @@ export function start(deps: Deps): void {
       fileName = "";
       rows = createRows(0);
       degraded = false;
-      reportHidden(false);
       return redraw();
     }
     const doc = await editor.document.get();
@@ -433,7 +423,7 @@ export function start(deps: Deps): void {
       else setWrapped(rows, 0, null);
     }
     if (!cfg.showHoverLens) hideLens();
-    if (before.largeFileLimit !== cfg.largeFileLimit || before.largeFileMode !== cfg.largeFileMode) applySizeRules();
+    if (before.largeFileLimit !== cfg.largeFileLimit) applySizeRules();
     else redraw();
   });
   deps.postMessage?.(JSON.stringify({ op: "ready" }));

@@ -22,16 +22,9 @@
     "largeFileLimit": {
       "type": "string",
       "title": "大文件行数阈值",
-      "description": "超过该行数的文件按下面的策略处理；0 表示不限制。",
+      "description": "超过该行数的文件降级为只画色条与标记、跳过逐行着色；0 表示不限制。切回小文件自动恢复完整地图。",
       "enum": ["0", "10000", "50000", "100000", "200000", "500000"],
       "default": "50000"
-    },
-    "largeFileMode": {
-      "type": "string",
-      "title": "大文件处理策略",
-      "description": "degrade：仍画出色条，但跳过逐行渲染；hide：直接隐藏该文件的地图。",
-      "enum": ["degrade", "hide"],
-      "default": "degrade"
     },
     "showHoverLens": {
       "type": "boolean",

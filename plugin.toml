@@ -1,13 +1,15 @@
 id = "sugar-is-everythong.code-map"
 name = "Code Map 代码地图"
-version = "0.3.0"
+version = "0.3.1"
 description = "A minimap beside every text editor: real syntax colours, caret and selection marks, error and change lanes, a translucent block for the visible area, drag or click to jump, wheel scrolls the editor. 每个文本编辑器旁的代码缩略图：真实语法着色、光标与选区标记、错误与改动色条、半透明色块标示可见区域，拖拽或点击跳转，滚轮滚动编辑器。"
 # Shown under Settings › Plugins › What's New; rendered as Markdown.
 change-notes = """
-- **设置面板**：新增插件设置（wasm 侧持久化）——每行像素、真实视觉行开关、大文件降级/隐藏、悬停预览开关与样式，改动即时生效。
+- **修复（0.3.1）**：原「大文件 hide」会连同面板的事件监听一起卸载面板，切回小文件后地图永不恢复。已移除 hide 选项：超过阈值的文件统一降级（只画侧栏、选区与可见区，跳过逐行着色），面板常驻、换文件自动恢复；设置项「大文件处理策略」随之删除。
+- **Fix (0.3.1)**: the large-file `hide` strategy unmounted the panel together with its event listeners, so the map never returned after switching to a smaller file. `hide` is removed — oversized files now always degrade (lanes, selection and viewport block only, no per-line colours); the panel stays mounted and recovers on every file switch. The "large-file mode" setting is gone.
+- **设置面板**：新增插件设置（wasm 侧持久化）——每行像素、真实视觉行开关、大文件降级、悬停预览开关与样式，改动即时生效。
 - **悬停代码预览**：鼠标在地图上停留，弹出语法高亮的代码卡片（overlay 实现），纵向实时跟随鼠标、焦点行对准指针。横向暂不能实时对齐地图——当前 IDE API 还无法让沙箱面板获知自己在窗口里的真实位置，故卡片横向钉在窗口右缘、与地图的距离先用 gap 设置手动调节；待宿主开放面板几何 API 后再改为实时跟随。
 - 着色整体调浅：语法色 70% 不透明度、暗行文字 16%，观感更清爽。
-- **Settings panel**: per-row pixels, a real-visual-rows toggle (fixed height per physical line — no more giant markdown bands), large-file degrade/hide, and hover-lens options, applied live.
+- **Settings panel**: per-row pixels, a real-visual-rows toggle (fixed height per physical line — no more giant markdown bands), large-file degrade, and hover-lens options, applied live.
 - **Hover code lens**: resting the pointer on the map pops a syntax-highlighted card (host overlay) that follows the pointer vertically, the focused line at hand height. Horizontal alignment to the map is not live yet — the current IDE API cannot tell a sandboxed panel its real position in the window, so the card is pinned to the window's right edge and the distance to the map is set manually via the gap option. It will track the map once the host exposes panel geometry.
 - Lighter colours overall: syntax at 70% alpha, muted text at 16%.
 """
@@ -31,7 +33,7 @@ required = ["editor.read", "events"]
 
 # One panel per editor group, at its right edge; the page reads the group's own
 # editor through the frame bridge, so no plugin code is needed.
-# `hidden` is set by the wasm relay: off-switch or the large-file hide rule.
+# `hidden` is the enabled=false master switch, set by the wasm side from settings.
 [[contributes.editorPanels]]
 id = "code-map"
 web = "web/index.html"

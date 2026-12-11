@@ -1,33 +1,33 @@
 # Code Map 设计文档
 
-当前面向 **插件 API 1.19.0**（`engines.openidea = "^1.19"`），插件 id `sugar-is-everythong.code-map`，版本 0.3.0。
-0.1.x 那一版面向 API 1.10（OpenIDEA 0.1.47），只画语法着色 + 可见区域色块；1.19 起才有诊断、改动、选区、行数几何与 `tabSize`；0.3.0 加了 wasm 侧（设置、when 上下文、悬停预览转发）与 overlay。
+当前面向 **插件 API 1.19.0**（`engines.openidea = "^1.19"`），插件 id `sugar-is-everythong.code-map`，版本 0.3.1。
+0.1.x 那一版面向 API 1.10（OpenIDEA 0.1.47），只画语法着色 + 可见区域色块；1.19 起才有诊断、改动、选区、行数几何与 `tabSize`；0.3.0 加了 wasm 侧（设置、when 上下文、悬停预览转发）与 overlay；0.3.1 按发布评审移除大文件 hide（`when` 卸载不可恢复，见 §5/§6）。
 
 ## 1. 约束
 
 - **不修改 IDE 任何代码**：`crates/`、`src/`、`src-tauri/`、`wit/`、`sdk/`、`docs/` 只作参考，全部新代码在本目录内。
 - 只用桥接（bridge）已提供的能力。`editorPanels` 字段仅 `{id, web, width, when?, frames?}`，width 40–400，需 `editor.read`；**没有 resizable**。
 - 面板页 iframe 是 `sandbox="allow-scripts"`（无 same-origin），opaque origin 连 `localStorage` 都没有 —— 设置必须走 wasm 侧：`host::settings` 读设置、`settings-changed` 事件推变更、`set_context` 驱动 `when`、`post_view_message` 与页面对话。
-- wasm 侧刻意**无状态**（一个实例服务所有窗口）：收到 `ready` 就推配置，面板自己上报 `state`/`lens-*`，转发动作之外不做缓存。SDK 用 git tag `v0.1.56`。
+- wasm 侧刻意**无状态**（一个实例服务所有窗口）：收到 `ready` 就推配置，面板自己上报 `lens-*`，转发动作之外不做缓存。SDK 用 git tag `v0.1.56`。
 - 契约细节、源码位置与发布流程见 [docs/API-1.19.md](docs/API-1.19.md)（协作 AI 直接看那份，不必翻 IDE 仓库）。
 
 ## 2. 功能
 
-参照 CodeGlance Pro 的代码缩略图：每个文本编辑器组右缘一条 120px 面板，整文件按 **每视觉行 3px（可配 2–6）、1px/字符** 绘制，用编辑器**真实语法着色**（已调浅：语法色 70%、淡灰词块 16%），并在其上标出光标/选区、错误与警告、Git 改动、当前可见区域；可拖拽、点击跳转、滚轮滚动编辑器。设置面板改动即时生效；鼠标在地图上停留 140ms，在**地图左侧**弹出语法高亮的代码预览卡片（overlay 实现）。大文件可降级为只画色条或整体隐藏。
+参照 CodeGlance Pro 的代码缩略图：每个文本编辑器组右缘一条 120px 面板，整文件按 **每视觉行 3px（可配 2–6）、1px/字符** 绘制，用编辑器**真实语法着色**（已调浅：语法色 70%、淡灰词块 16%），并在其上标出光标/选区、错误与警告、Git 改动、当前可见区域；可拖拽、点击跳转、滚轮滚动编辑器。设置面板改动即时生效；鼠标在地图上停留 140ms，在**地图左侧**弹出语法高亮的代码预览卡片（overlay 实现）。超过行数阈值的大文件降级为只画侧栏、选区与可见区（跳过逐行着色），切回小文件自动恢复。
 
 ## 3. 架构：web 页面 + 一层薄 wasm
 
 ```
 plugin.toml          # editorPanels(code-map, when=!hidden) + overlays(code-lens, when=lensVisible, interactive=false) + contributes.settings + wasm 入口
 Cargo.toml
-src/lib.rs           # wasm 侧：MapConfig 读取夹取、推 config、set_context(hidden/lensVisible)、lens-show 原样转发；MockHost 测试
+src/lib.rs           # wasm 侧：MapConfig 读取夹取、推 config、set_context(hidden=enabled 总开关/lensVisible)、lens-show 原样转发；MockHost 测试
 settings.schema.json # 宿主设置页；只用 1.20 前支持的字段（presentation/enumOptions/when/number bounds 是 1.21 新增，基线 ^1.19 用不了）；数字项用字符串 enum 做固定值下拉，真夹取在 config.ts 与 lib.rs 两侧兜老数据
 web-src/             # TS + Vite + vitest 的独立项目（自带 pnpm-lock.yaml）
   src/map.ts         # 纯数学：RowModel（行→视觉行）、layout / frameTopToLine / visibleSlice / chunks / isGrey / columnX（layout/visibleSlice 带 px 参数）
   src/render.ts      # paint(ctx, input)：只依赖结构化 ctx 接口，返回缺失着色的行区间；MUTED_ALPHA / TOKEN_ALPHA / degrade
   src/config.ts      # Config 类型、DEFAULT_CONFIG、normalizeConfig（页面侧兜底夹取，宿主没发话时照旧绘制）
   src/lens.ts        # sliceLens / dedentLines / expandTabs：预览切片算法（形状移植自 CodeGlance Pro，Apache-2.0）
-  src/main.ts        # start(deps)：状态、reload 与懒加载、事件、pointer/wheel、config 处理、悬停 payload、state 上报；deps 全部可注入
+  src/main.ts        # start(deps)：状态、reload 与懒加载、事件、pointer/wheel、config 处理、悬停 payload；deps 全部可注入
   src/lensPage.ts    # lens.html 页面本体：收 lens-show、绘制卡片、按 width+gap 调 overlay.place
   src/bridge.ts      # 桥接类型 + themeVar()（1.19 成员全为可选类型；新增 postMessage/onMessage/overlay 声明）
   src/testing.ts     # 记录型 fake ctx
@@ -59,7 +59,7 @@ docs/API-1.19.md     # 桥接契约快照
 - **视觉约定**：背景取 `--openidea-bg`（与编辑区 `--bg-editor` 同一个 token，不声明则沙箱 iframe 露白底）；右缘自画 1px `--openidea-border` 分割线（宿主只在编辑区那侧画）；可见区域是 accent 色 10% 透明填充、拖拽时 20%，不描边。
 - **缺色就少画一层**：所有宿主 token 都可能是空串（主题没给、宿主版本低），空色直接跳过，不会画成黑块。
 - **配置通道**：页面启动发 `{op:"ready"}`，wasm 回推 `{op:"config"}`；`settings-changed` 再广播。页面用 `normalizeConfig` 再夹一遍每个字段（schema 描述、config.ts 与 lib.rs 的夹取范围一致），没有 wasm 的老安装退化为 0.2.0 的默认外观。`pixelsPerRow` 经 `layout/paint` 的 `px` 参数贯穿；`realVisualRows` 关时不再问 `wrapped`、行模型拍平，但折叠行仍算 0 行。
-- **大文件规则**：面板按自己组的 `lineCount` 判超限 —— `degrade` 只画侧栏、选区与色块；`hide` 则发 `{op:"state",hide}` → wasm `set_context(hidden)`，由 `when` 卸载面板。`enabled=false` 由 wasm 直接按 hidden 处理，页面同时清空重绘。
+- **大文件规则（0.3.1 起只有 degrade）**：面板按自己组的 `lineCount` 判超限 —— 超阈值就 `degrade` 只画侧栏、选区与色块，跳过逐行着色。这纯粹是页面内的绘制决定，**不再发 `{op:"state"}`、不再碰 `hidden` 上下文**：宿主在 `when` 转假时是销毁面板 iframe（`editorPanel.tsx:470–486`），而 iframe 正是 `editor.onTarget` 的唯一持有者 —— 一旦 hide 卸载，切回小文件再没人发恢复信号（本插件在帧外只订阅 `settings-changed`，换文件不触发），地图永久消失；`hidden` 又是窗口级、无组 id，hide 还会连累同窗口其它组。`enabled=false` 总开关仍由 wasm 按 `!enabled` 写 `hidden`，靠 `settings-changed` 恢复，不受此问题影响。
 - **悬停预览**：pointermove 停稳 140ms 后，`sliceLens` 从页面缓存的 `colors` 取上下文，发 `{op:"lens-show", fileName, focusLine, anchor, width, gap, y, items:[{line,text,trim,isFocus,spans}]}`（`y` 是鼠标在面板内的 offsetY），wasm 原样转发给 `code-lens` overlay（着色数据在页面侧，wasm 只是中继）。卡片打开后 pointermove 按 rAF 节流重发（换行或漂移 ≥3px），**卡片实时跟随鼠标纵向移动**。缩进整块去掉公共前导（dedent），spans 按原始 UTF-16 列寻址、页面减 `trim` 夹取。卡片行缺色才补 `load`，取完 `load` 重发一次 lens —— 重发时色已齐，不会再触发 load，避免自激往返（有专门测试盯住这点）。
 - **overlay 跟随的做法**：宿主 `overlay.place` 只有九个锚点、尺寸 40–800，帧本身贴不住鼠标；做法是帧钉 top-right、高取满 800、宽 = 卡片宽 + gap，右侧 gap 透明且 `interactive=false` 透传指针 —— **卡片在帧内用 CSS `top` 滑动**（`y + Y_CAL` 对齐焦点行，Y_CAL≈26 补 tab 栏高度差，主题不同差几个 px），跟手不需要宿主往返。横向仍由 gap 决定（卡片右缘距窗口右缘 gap）：分屏时左边那组的地图离窗口右缘远，卡片到不了它的左侧 —— 沙箱页拿不到自己在窗口里的 x，宿主也没有每帧的组 id，无解。`anchor` 设置只在 payload 缺 `y` 时兜底。
 - **着色变浅**：`paint` 里淡灰词块 alpha 0.2→`MUTED_ALPHA`=0.16，语法色 span 1→`TOKEN_ALPHA`=0.7，循环后统一还原 1；预览卡片文字不变浅。
@@ -68,17 +68,19 @@ docs/API-1.19.md     # 桥接契约快照
 
 - **宽度不可拖**：`editorPanels` 的 `width` 是声明期常量，宿主布局后没有 resizer，桥接也没有 resize op，沙箱 iframe 更碰不到父容器 —— 插件侧无法实现真拖宽。"声明 400 再只画一部分"的假拖会永久占用编辑区宽度，已否决。
 - **设置页是朴素控件**：`presentation`（slider/segmented）、`enumOptions`、设置联动 `when`、`minimum/maximum/step` 都是 1.21 新增，且只要 `engines` 范围含 1.20 以下宿主就直接忽略（`ui_points.rs` 的 `SETTING_CONTROLS_API = 21` 与 bounds 的 "older IDEs ignored" 分支）—— 所以数字项改成**字符串 `enum` 固定值下拉**（1.19 就支持），从源头杜绝越界输入；老安装里存着的自由数字仍由 config.ts / lib.rs 两侧夹取。宿主也没有设置回写 API（runtime 只有只读 `setting()`），插件改不了输入框里的旧值。等 1.21 正式发布且愿意抬 `engines` 时再换回滑条与带边界的数字框。
-- **预览卡片不跟鼠标**：overlay 只能贴九个锚点，iframe 也出不了自己的框；固定钉在地图左侧是透明 gap 的折中（见第 5 节）。
+- **预览卡片只纵向跟、横向钉窗口右缘**：overlay 只能贴九个锚点，iframe 也出不了自己的框；纵向用透明 gap 帧 + CSS 滑动跟随，横向沙箱页拿不到自己在窗口里的真实位置（Chromium 的 `screenX/Y` 是窗口屏幕原点，各 iframe 同值），只能由 gap 设置手动对齐（见第 5 节）。
 - 无搜索结果/书签标记：桥接不提供。
-- **分屏共享 `hidden`**：`set_context` 是窗口级的，消息里又没有组 id —— 同窗口多个面板同时上报时后报者赢。某组因大文件隐藏，另一组的面板会跟着藏；换文件后又会被拉回。接受此语义，故 hide 策略只在超限明显时才建议开。
+- `hidden` 是窗口级上下文，但 0.3.1 起只承载 `enabled=false` 总开关 —— 大文件 degrade 留在面板内部，各分组互不影响（评审 P2：hide 靠 `when` 卸载面板不可恢复，已移除，见第 5 节）。
 - 视口外的 `wrapped` 是宿主的**估算值**（真正测量要等该行被画出来），超长段落折行数可能微调，滚动到附近即自校正。
 - 非 BMP 字符仍占 2px（UTF-16 码元计数），预览卡片同理。
-- 抬到 `^1.19` 的代价：0.1.47 这类旧 IDE 装不上 0.2.0/0.3.0。市场侧的正规做法是保留 0.1.x 的 `[[versions]]` 条目，让旧 IDE 用旧版。
+- 抬到 `^1.19` 的代价：0.1.47 这类旧 IDE 装不上 0.2.0/0.3.x。市场侧的正规做法是保留 0.1.x 的 `[[versions]]` 条目，让旧 IDE 用旧版。
 
 ## 7. 测试与发布
 
-68 个 vitest（node 环境、无 DOM，靠 fake 桥接与记录型 ctx）：布局数学与夹取、坐标↔行号往返、行模型（折行数、折叠隐藏、增删行后保留已知、软换行开关）、`columnX` tab 展开、侧栏与选区/光标的绘制与 alpha（含新 MUTED/TOKEN 值）、px 参数化与 degrade、缺失区间返回、懒加载去重、过期写回、1.19 各事件、老宿主缺 op 时的退化路径、折叠即时生效 + 折行延迟重读、拖拽/点击/滚轮、按帧合并重绘、`normalizeConfig` 夹取、`sliceLens/dedentLines`、ready/state/lens-show/lens-hide 消息流与悬停 payload。
+发布评审后（0.3.1）：vitest 去掉 hide/state 相关断言，改为「超阈值即 degrade、从不发 `{op:"state"}`、换文件自动恢复」；cargo test 删掉 `state_report_sets_hidden_from_size_rules`，`enabled` 总开关的 hidden 直接由 activate/settings-changed 验证，并去掉 `large_file_mode` 相关行。具体计数见下。
 
-7 个 cargo test（SDK MockHost）：设置夹取与枚举白名单、activate/ready 推 config 与播种上下文、enabled=false 压过面板上报、state 上报驱动 hidden、lens-show 原样转发 + lensVisible、关预览时不转发、settings-changed 重推。
+68 个 vitest（node 环境、无 DOM，靠 fake 桥接与记录型 ctx）：布局数学与夹取、坐标↔行号往返、行模型（折行数、折叠隐藏、增删行后保留已知、软换行开关）、`columnX` tab 展开、侧栏与选区/光标的绘制与 alpha（含新 MUTED/TOKEN 值）、px 参数化与 degrade、缺失区间返回、懒加载去重、过期写回、1.19 各事件、老宿主缺 op 时的退化路径、折叠即时生效 + 折行延迟重读、拖拽/点击/滚轮、按帧合并重绘、`normalizeConfig` 夹取、`sliceLens/dedentLines`、ready/lens-show/lens-hide 消息流与悬停 payload。
+
+7 个 cargo test（SDK MockHost）：设置夹取与枚举白名单、activate/ready 推 config 与播种上下文、enabled=false 总开关经 activate 设定且面板消息（含旧 `state`）动不了 hidden、悬停关时 settings-changed 清 lensVisible、lens-show 原样转发 + lensVisible、关预览时不转发、settings-changed 重推。
 
 发布前：`bash build.sh`（页面 → `web/`，wasm → `dist/plugin.wasm`）→ `openidea-plugin check` → `openidea-plugin pack . --key <publisher>.key --publisher sugar-is-everythong` → 附到 release 并在注册表加 `[[versions]]`（见 docs/API-1.19.md 第 5 节）。`dist/` 与 `web/` 都已 gitignore。

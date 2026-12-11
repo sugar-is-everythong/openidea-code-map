@@ -31,8 +31,6 @@ describe("normalizeConfig", () => {
   });
 
   it("keeps whitelisted enums and drops the rest", () => {
-    expect(normalizeConfig({ largeFileMode: "hide" }).largeFileMode).toBe("hide");
-    expect(normalizeConfig({ largeFileMode: "nuke" }).largeFileMode).toBe("degrade");
     expect(normalizeConfig({ hoverLensAnchor: "bottom-right" }).hoverLensAnchor).toBe("bottom-right");
     expect(normalizeConfig({ hoverLensAnchor: "left" }).hoverLensAnchor).toBe("top-right");
   });

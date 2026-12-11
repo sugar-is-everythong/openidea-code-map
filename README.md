@@ -9,7 +9,7 @@ hover code lens pinned to the left of the map.
 中文简介：每个文本编辑器右侧的代码缩略图（CodeGlance 式），用编辑器真实的语法着色（已调浅）；
 标记光标与选区、错误/警告、Git 改动色条，半透明色块标示可见区域，可拖拽、点击跳转、
 滚轮滚动编辑器；背景与编辑区同色，右缘有分割线。0.3.0 起带设置面板（每行像素、真实视觉行开关、
-大文件降级/隐藏、悬停预览），鼠标在地图上停留会在地图左侧弹出语法高亮的代码预览卡片。
+大文件降级阈值、悬停预览），鼠标在地图上停留会在地图左侧弹出语法高亮的代码预览卡片。
 
 - **Drag the tinted block** to scroll the file; the block deepens while held.
 - **Press anywhere else** on the map to centre the editor there.
@@ -63,8 +63,8 @@ sliders or bounded number fields; free values stay clamped anyway):
 - **每行像素** — 2…6, how tall one visual row is.
 - **按真实视觉行绘制** — on: rows as the editor draws them (soft wrap tall, folds
   zero); off: one fixed-height band per physical line.
-- **大文件行数阈值 / 处理策略** — past the limit a file either degrades to lanes
-  and marker bars only, or hides its map entirely.
+- **大文件行数阈值** — past the limit a file degrades to lanes and marker bars
+  only; the panel stays mounted and any smaller file restores the full map.
 - **悬停代码预览** — switch, line count (5–21 odd), card width and the gap
   between the card's right edge and the *window's* right edge (the card follows
   the pointer vertically; horizontally it is pinned to the window edge, so
@@ -111,6 +111,6 @@ Install it through Settings › Plugins › Install from Disk — the plugin fol
 `.zip` of it (`plugin.toml`, `settings.schema.json`, `icon.svg`, `README.md`,
 `LICENSE`, `web/` and `dist/plugin.wasm` at the root, which is exactly what
 `pack` puts in the package), or the signed
-`sugar-is-everythong.code-map-0.3.0.oiplugin` from a release.
+`sugar-is-everythong.code-map-0.3.1.oiplugin` from a release.
 See the [plugin guide](https://github.com/l0ng-ai/openidea/blob/main/plugins/README.md)
 and [docs/API-1.19.md](docs/API-1.19.md) for the bridge this plugin is written against.

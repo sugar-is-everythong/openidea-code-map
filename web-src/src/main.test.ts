@@ -551,22 +551,23 @@ describe("start", () => {
     expect(h.sent.filter((m) => m.op === "lens-show")).toHaveLength(0);
   });
 
-  it("degrades a large file, then reports it hidden when the mode says so", async () => {
+  it("only degrades a large file and restores the colours below the limit", async () => {
     const h = harness({ bridge: true, lines: 60 });
     h.start();
     await h.settle();
     h.sent.length = 0;
     h.ctx.fills.length = 0;
-    h.sendConfig({ largeFileLimit: 10, largeFileMode: "degrade" });
+    h.sendConfig({ largeFileLimit: 10 });
     await h.settle();
     expect(h.ctx.fills.filter((f) => f.style === "rgb(120, 120, 120)" || f.style === SPAN.color)).toEqual([]);
     h.emit("pointermove", { offsetY: 12, pointerId: 1 });
     await h.runTimeouts();
     expect(h.sent.some((m) => m.op === "lens-show")).toBe(false);
-    h.sendConfig({ largeFileMode: "hide" });
-    expect(h.sent).toEqual([{ op: "state", hide: true }]);
+    expect(h.sent).toEqual([]); // the panel never asks the host to unmount itself
     h.sendConfig({ largeFileLimit: 0 });
-    expect(h.sent.at(-1)).toEqual({ op: "state", hide: false });
+    await h.settle();
+    expect(h.ctx.fills.some((f) => f.style === SPAN.color)).toBe(true);
+    expect(h.sent).toEqual([]);
   });
 
   it("stops asking for rows when real visual rows is off, and refetches on", async () => {
