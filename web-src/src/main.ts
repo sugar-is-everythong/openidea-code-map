@@ -64,7 +64,7 @@ export interface Deps {
 /** How long to wait after a layout change before the rows of the whole file are read again. */
 export const ROWS_GAP = 200;
 /** How long the pointer must rest over the map before the lens opens. */
-export const HOVER_MS = 140;
+export const HOVER_MS = 1000;
 
 export function start(deps: Deps): void {
   const { canvas, editor } = deps;

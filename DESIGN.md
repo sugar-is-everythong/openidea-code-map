@@ -1,7 +1,7 @@
 # Code Map 设计文档
 
-当前面向 **插件 API 1.19.0**（`engines.openidea = "^1.19"`），插件 id `sugar-is-everythong.code-map`，版本 0.3.1。
-0.1.x 那一版面向 API 1.10（OpenIDEA 0.1.47），只画语法着色 + 可见区域色块；1.19 起才有诊断、改动、选区、行数几何与 `tabSize`；0.3.0 加了 wasm 侧（设置、when 上下文、悬停预览转发）与 overlay；0.3.1 按发布评审移除大文件 hide（`when` 卸载不可恢复，见 §5/§6）。
+当前面向 **插件 API 1.26.0**（`engines.openidea = "^1.26"`，为声明 `[[screenshots]]`；1.25 及更早的 IDE 停留在 0.3.1），插件 id `sugar-is-everythong.code-map`，版本 0.3.2。
+0.1.x 那一版面向 API 1.10（OpenIDEA 0.1.47），只画语法着色 + 可见区域色块；1.19 起才有诊断、改动、选区、行数几何与 `tabSize`；0.3.0 加了 wasm 侧（设置、when 上下文、悬停预览转发）与 overlay；0.3.1 按发布评审移除大文件 hide（`when` 卸载不可恢复，见 §5/§6）；0.3.2 把悬停预览改为停留 1s，原文改英文、中文走 `locales/zh-CN.json`，并加了 `[[screenshots]]`（两张 `docs/*.png`，因此 `engines` 抬到 `^1.26`）。
 
 ## 1. 约束
 
@@ -9,19 +9,20 @@
 - 只用桥接（bridge）已提供的能力。`editorPanels` 字段仅 `{id, web, width, when?, frames?}`，width 40–400，需 `editor.read`；**没有 resizable**。
 - 面板页 iframe 是 `sandbox="allow-scripts"`（无 same-origin），opaque origin 连 `localStorage` 都没有 —— 设置必须走 wasm 侧：`host::settings` 读设置、`settings-changed` 事件推变更、`set_context` 驱动 `when`、`post_view_message` 与页面对话。
 - wasm 侧刻意**无状态**（一个实例服务所有窗口）：收到 `ready` 就推配置，面板自己上报 `lens-*`，转发动作之外不做缓存。SDK 用 git tag `v0.1.56`。
-- 契约细节、源码位置与发布流程见 [docs/API-1.19.md](docs/API-1.19.md)（协作 AI 直接看那份，不必翻 IDE 仓库）。
+- 契约细节与源码位置见 [docs/API-1.19.md](docs/API-1.19.md)（协作 AI 直接看那份，不必翻 IDE 仓库）；打包与发布步骤见 [docs/RELEASE.md](docs/RELEASE.md)。
 
 ## 2. 功能
 
-参照 CodeGlance Pro 的代码缩略图：每个文本编辑器组右缘一条 120px 面板，整文件按 **每视觉行 3px（可配 2–6）、1px/字符** 绘制，用编辑器**真实语法着色**（已调浅：语法色 70%、淡灰词块 16%），并在其上标出光标/选区、错误与警告、Git 改动、当前可见区域；可拖拽、点击跳转、滚轮滚动编辑器。设置面板改动即时生效；鼠标在地图上停留 140ms，在**地图左侧**弹出语法高亮的代码预览卡片（overlay 实现）。超过行数阈值的大文件降级为只画侧栏、选区与可见区（跳过逐行着色），切回小文件自动恢复。
+参照 CodeGlance Pro 的代码缩略图：每个文本编辑器组右缘一条 120px 面板，整文件按 **每视觉行 3px（可配 2–6）、1px/字符** 绘制，用编辑器**真实语法着色**（已调浅：语法色 70%、淡灰词块 16%），并在其上标出光标/选区、错误与警告、Git 改动、当前可见区域；可拖拽、点击跳转、滚轮滚动编辑器。设置面板改动即时生效；鼠标在地图上停留 1s，在**地图左侧**弹出语法高亮的代码预览卡片（overlay 实现）。超过行数阈值的大文件降级为只画侧栏、选区与可见区（跳过逐行着色），切回小文件自动恢复。
 
 ## 3. 架构：web 页面 + 一层薄 wasm
 
 ```
-plugin.toml          # editorPanels(code-map, when=!hidden) + overlays(code-lens, when=lensVisible, interactive=false) + contributes.settings + wasm 入口
+plugin.toml          # editorPanels(code-map, when=!hidden) + overlays(code-lens, when=lensVisible, interactive=false) + contributes.settings + [[screenshots]] + wasm 入口
 Cargo.toml
 src/lib.rs           # wasm 侧：MapConfig 读取夹取、推 config、set_context(hidden=enabled 总开关/lensVisible)、lens-show 原样转发；MockHost 测试
-settings.schema.json # 宿主设置页；只用 1.20 前支持的字段（presentation/enumOptions/when/number bounds 是 1.21 新增，基线 ^1.19 用不了）；数字项用字符串 enum 做固定值下拉，真夹取在 config.ts 与 lib.rs 两侧兜老数据
+settings.schema.json # 宿主设置页；数字项仍是字符串 enum 固定值下拉（1.19 时代的做法，现在 engines 已是 ^1.26、1.21 的 presentation/enumOptions/bounds 可用但尚未迁移），真夹取在 config.ts 与 lib.rs 两侧兜老数据
+locales/zh-CN.json    # 宿主 i18n（API 1.3 起支持，无需清单声明）：英文原文 → 中文；清单、设置页与 change-notes 的原文一律写英文，中文环境由宿主查表，插件自己拼的文本（wasm 的 View::message）不受影响
 web-src/             # TS + Vite + vitest 的独立项目（自带 pnpm-lock.yaml）
   src/map.ts         # 纯数学：RowModel（行→视觉行）、layout / frameTopToLine / visibleSlice / chunks / isGrey / columnX（layout/visibleSlice 带 px 参数）
   src/render.ts      # paint(ctx, input)：只依赖结构化 ctx 接口，返回缺失着色的行区间；MUTED_ALPHA / TOKEN_ALPHA / degrade
@@ -36,6 +37,8 @@ dist/plugin.wasm     # 构建产物（gitignore）：cargo --release --target wa
 build.sh             # 两步串起来
 icon.svg             # 插件图标：只能 SVG（宿主 read_text + sanitize_svg，≤16KiB），manifest `icon` 一声明就自动进包；iconfont 的原始导出过不了校验，得先删掉 DOCTYPE / t= / p-id
 docs/API-1.19.md     # 桥接契约快照
+docs/RELEASE.md       # 打包与发布步骤
+docs/*.png            # `[[screenshots]]` 引用的两张插件页截图（≤1MiB、边长 ≤4096）
 ```
 
 移植源是仓库自带的可运行原型 `crates/ide-plugin/tests/fixtures/editor-panel/web/index.html`，算法逐行保留，只做工程化拆分（纯函数 + 可注入 deps + 类型）。
@@ -60,20 +63,20 @@ docs/API-1.19.md     # 桥接契约快照
 - **缺色就少画一层**：所有宿主 token 都可能是空串（主题没给、宿主版本低），空色直接跳过，不会画成黑块。
 - **配置通道**：页面启动发 `{op:"ready"}`，wasm 回推 `{op:"config"}`；`settings-changed` 再广播。页面用 `normalizeConfig` 再夹一遍每个字段（schema 描述、config.ts 与 lib.rs 的夹取范围一致），没有 wasm 的老安装退化为 0.2.0 的默认外观。`pixelsPerRow` 经 `layout/paint` 的 `px` 参数贯穿；`realVisualRows` 关时不再问 `wrapped`、行模型拍平，但折叠行仍算 0 行。
 - **大文件规则（0.3.1 起只有 degrade）**：面板按自己组的 `lineCount` 判超限 —— 超阈值就 `degrade` 只画侧栏、选区与色块，跳过逐行着色。这纯粹是页面内的绘制决定，**不再发 `{op:"state"}`、不再碰 `hidden` 上下文**：宿主在 `when` 转假时是销毁面板 iframe（`editorPanel.tsx:470–486`），而 iframe 正是 `editor.onTarget` 的唯一持有者 —— 一旦 hide 卸载，切回小文件再没人发恢复信号（本插件在帧外只订阅 `settings-changed`，换文件不触发），地图永久消失；`hidden` 又是窗口级、无组 id，hide 还会连累同窗口其它组。`enabled=false` 总开关仍由 wasm 按 `!enabled` 写 `hidden`，靠 `settings-changed` 恢复，不受此问题影响。
-- **悬停预览**：pointermove 停稳 140ms 后，`sliceLens` 从页面缓存的 `colors` 取上下文，发 `{op:"lens-show", fileName, focusLine, anchor, width, gap, y, items:[{line,text,trim,isFocus,spans}]}`（`y` 是鼠标在面板内的 offsetY），wasm 原样转发给 `code-lens` overlay（着色数据在页面侧，wasm 只是中继）。卡片打开后 pointermove 按 rAF 节流重发（换行或漂移 ≥3px），**卡片实时跟随鼠标纵向移动**。缩进整块去掉公共前导（dedent），spans 按原始 UTF-16 列寻址、页面减 `trim` 夹取。卡片行缺色才补 `load`，取完 `load` 重发一次 lens —— 重发时色已齐，不会再触发 load，避免自激往返（有专门测试盯住这点）。
+- **悬停预览**：pointermove 停稳 1s 后，`sliceLens` 从页面缓存的 `colors` 取上下文，发 `{op:"lens-show", fileName, focusLine, anchor, width, gap, y, items:[{line,text,trim,isFocus,spans}]}`（`y` 是鼠标在面板内的 offsetY），wasm 原样转发给 `code-lens` overlay（着色数据在页面侧，wasm 只是中继）。卡片打开后 pointermove 按 rAF 节流重发（换行或漂移 ≥3px），**卡片实时跟随鼠标纵向移动**。缩进整块去掉公共前导（dedent），spans 按原始 UTF-16 列寻址、页面减 `trim` 夹取。卡片行缺色才补 `load`，取完 `load` 重发一次 lens —— 重发时色已齐，不会再触发 load，避免自激往返（有专门测试盯住这点）。
 - **overlay 跟随的做法**：宿主 `overlay.place` 只有九个锚点、尺寸 40–800，帧本身贴不住鼠标；做法是帧钉 top-right、高取满 800、宽 = 卡片宽 + gap，右侧 gap 透明且 `interactive=false` 透传指针 —— **卡片在帧内用 CSS `top` 滑动**（`y + Y_CAL` 对齐焦点行，Y_CAL≈26 补 tab 栏高度差，主题不同差几个 px），跟手不需要宿主往返。横向仍由 gap 决定（卡片右缘距窗口右缘 gap）：分屏时左边那组的地图离窗口右缘远，卡片到不了它的左侧 —— 沙箱页拿不到自己在窗口里的 x，宿主也没有每帧的组 id，无解。`anchor` 设置只在 payload 缺 `y` 时兜底。
 - **着色变浅**：`paint` 里淡灰词块 alpha 0.2→`MUTED_ALPHA`=0.16，语法色 span 1→`TOKEN_ALPHA`=0.7，循环后统一还原 1；预览卡片文字不变浅。
 
 ## 6. 已知限制
 
 - **宽度不可拖**：`editorPanels` 的 `width` 是声明期常量，宿主布局后没有 resizer，桥接也没有 resize op，沙箱 iframe 更碰不到父容器 —— 插件侧无法实现真拖宽。"声明 400 再只画一部分"的假拖会永久占用编辑区宽度，已否决。
-- **设置页是朴素控件**：`presentation`（slider/segmented）、`enumOptions`、设置联动 `when`、`minimum/maximum/step` 都是 1.21 新增，且只要 `engines` 范围含 1.20 以下宿主就直接忽略（`ui_points.rs` 的 `SETTING_CONTROLS_API = 21` 与 bounds 的 "older IDEs ignored" 分支）—— 所以数字项改成**字符串 `enum` 固定值下拉**（1.19 就支持），从源头杜绝越界输入；老安装里存着的自由数字仍由 config.ts / lib.rs 两侧夹取。宿主也没有设置回写 API（runtime 只有只读 `setting()`），插件改不了输入框里的旧值。等 1.21 正式发布且愿意抬 `engines` 时再换回滑条与带边界的数字框。
+- **设置页仍是朴素控件**：`presentation`（slider/segmented）、`enumOptions`、设置联动 `when`、`minimum/maximum/step` 都是 1.21 新增，现在 `engines` 已是 `^1.26`、可以用了，但 schema 还没迁移 —— 数字项仍是**字符串 `enum` 固定值下拉**（1.19 时代的做法，从源头杜绝越界输入），老安装里存着的自由数字仍由 config.ts / lib.rs 两侧夹取。宿主也没有设置回写 API（runtime 只有只读 `setting()`），插件改不了输入框里的旧值。
 - **预览卡片只纵向跟、横向钉窗口右缘**：overlay 只能贴九个锚点，iframe 也出不了自己的框；纵向用透明 gap 帧 + CSS 滑动跟随，横向沙箱页拿不到自己在窗口里的真实位置（Chromium 的 `screenX/Y` 是窗口屏幕原点，各 iframe 同值），只能由 gap 设置手动对齐（见第 5 节）。
 - 无搜索结果/书签标记：桥接不提供。
 - `hidden` 是窗口级上下文，但 0.3.1 起只承载 `enabled=false` 总开关 —— 大文件 degrade 留在面板内部，各分组互不影响（评审 P2：hide 靠 `when` 卸载面板不可恢复，已移除，见第 5 节）。
 - 视口外的 `wrapped` 是宿主的**估算值**（真正测量要等该行被画出来），超长段落折行数可能微调，滚动到附近即自校正。
 - 非 BMP 字符仍占 2px（UTF-16 码元计数），预览卡片同理。
-- 抬到 `^1.19` 的代价：0.1.47 这类旧 IDE 装不上 0.2.0/0.3.x。市场侧的正规做法是保留 0.1.x 的 `[[versions]]` 条目，让旧 IDE 用旧版。
+- 抬到 `^1.26` 的代价（为 `[[screenshots]]`）：1.25 及更早的 IDE 装不上 0.3.2。市场侧的正规做法是保留旧版本的 `[[versions]]` 条目（0.3.1 给 1.19–1.25，0.1.x 给更早的 IDE），让旧 IDE 用旧版。
 
 ## 7. 测试与发布
 
@@ -83,4 +86,4 @@ docs/API-1.19.md     # 桥接契约快照
 
 7 个 cargo test（SDK MockHost）：设置夹取与枚举白名单、activate/ready 推 config 与播种上下文、enabled=false 总开关经 activate 设定且面板消息（含旧 `state`）动不了 hidden、悬停关时 settings-changed 清 lensVisible、lens-show 原样转发 + lensVisible、关预览时不转发、settings-changed 重推。
 
-发布前：`bash build.sh`（页面 → `web/`，wasm → `dist/plugin.wasm`）→ `openidea-plugin check` → `openidea-plugin pack . --key <publisher>.key --publisher sugar-is-everythong` → 附到 release 并在注册表加 `[[versions]]`（见 docs/API-1.19.md 第 5 节）。`dist/` 与 `web/` 都已 gitignore。
+发布前：`bash build.sh`（页面 → `web/`，wasm → `dist/plugin.wasm`）→ `openidea-plugin check .` → `openidea-plugin pack . --key <publisher>.key --publisher sugar-is-everythong` → 附到 release 并在注册表加 `[[versions]]`。完整步骤、CLI 版本要求与坑见 [docs/RELEASE.md](docs/RELEASE.md)。`dist/` 与 `web/` 都已 gitignore。

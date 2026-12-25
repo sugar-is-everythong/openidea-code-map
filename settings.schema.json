@@ -2,61 +2,61 @@
   "properties": {
     "enabled": {
       "type": "boolean",
-      "title": "显示代码地图",
-      "description": "在每个文本编辑器右侧显示缩略图。关闭后所有面板隐藏。",
+      "title": "Show code map",
+      "description": "Show a minimap at the right edge of every text editor. When off, all panels are hidden.",
       "default": true
     },
     "pixelsPerRow": {
       "type": "string",
-      "title": "每行像素",
-      "description": "地图中一行占的高度。越小越紧凑，越大越容易辨认结构。",
+      "title": "Pixels per row",
+      "description": "Height of one row in the map. Smaller is more compact, larger makes the structure easier to read.",
       "enum": ["2", "3", "4", "5", "6"],
       "default": "3"
     },
     "realVisualRows": {
       "type": "boolean",
-      "title": "按真实视觉行绘制",
-      "description": "开启时软换行的行占几行就画几行、折叠隐藏的行不占行；关闭时每个物理行固定占「每行像素」的高度，长段落不再出现超高色块。",
+      "title": "Draw real visual rows",
+      "description": "When on, a soft-wrapped line takes as many rows as it wraps to and folded lines take none. When off, every physical line takes one fixed row, so long paragraphs no longer show as tall bands.",
       "default": true
     },
     "largeFileLimit": {
       "type": "string",
-      "title": "大文件行数阈值",
-      "description": "超过该行数的文件降级为只画色条与标记、跳过逐行着色；0 表示不限制。切回小文件自动恢复完整地图。",
+      "title": "Large-file line limit",
+      "description": "Files above this line count degrade to lanes and markers only, skipping per-line colours; 0 disables the limit. Switching back to a smaller file restores the full map.",
       "enum": ["0", "10000", "50000", "100000", "200000", "500000"],
       "default": "50000"
     },
     "showHoverLens": {
       "type": "boolean",
-      "title": "悬停代码预览",
-      "description": "鼠标在地图上停留时，在地图左侧弹出跟随鼠标的代码预览卡片。",
+      "title": "Hover code preview",
+      "description": "Rest the pointer on the map for a second to pop up a code preview card to its left that follows the pointer.",
       "default": true
     },
     "hoverLensLines": {
       "type": "string",
-      "title": "预览行数",
-      "description": "预览卡片显示的代码行数，奇数让焦点行居中。",
+      "title": "Preview lines",
+      "description": "Number of code lines in the preview card; an odd number centres the focused line.",
       "enum": ["5", "7", "9", "11", "13", "15", "17", "19", "21"],
       "default": "9"
     },
     "hoverLensAnchor": {
       "type": "string",
-      "title": "预览锚点（兜底）",
-      "description": "仅在宿主不支持跟随定位时生效：预览卡片吸附到工作台的哪个右侧位置。",
+      "title": "Preview anchor (fallback)",
+      "description": "Only used when the host cannot follow the pointer: which right-side position of the workbench the card sticks to.",
       "enum": ["top-right", "middle-right", "bottom-right"],
       "default": "top-right"
     },
     "hoverLensWidth": {
       "type": "string",
-      "title": "预览宽度",
-      "description": "预览卡片的宽度（像素）。",
+      "title": "Preview width",
+      "description": "Width of the preview card in pixels.",
       "enum": ["200", "240", "280", "320", "360", "420", "480", "560", "640"],
       "default": "360"
     },
     "hoverLensGap": {
       "type": "string",
-      "title": "预览与面板的间距",
-      "description": "预览卡片右缘到窗口右边缘的距离（像素）。右侧工具窗（或分屏）把地图挤向左时，调大这个值把卡片拉回地图左侧。",
+      "title": "Gap to the panel",
+      "description": "Distance from the card's right edge to the window's right edge in pixels. When a right tool window (or a split) pushes the map left, raise this to pull the card back to the map's left.",
       "enum": ["0", "40", "80", "120", "160", "200", "240", "320", "400"],
       "default": "160"
     }

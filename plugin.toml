@@ -1,35 +1,33 @@
 id = "sugar-is-everythong.code-map"
-name = "Code Map 代码地图"
-version = "0.3.1"
-description = "A minimap beside every text editor: real syntax colours, caret and selection marks, error and change lanes, a translucent block for the visible area, drag or click to jump, wheel scrolls the editor. 每个文本编辑器旁的代码缩略图：真实语法着色、光标与选区标记、错误与改动色条、半透明色块标示可见区域，拖拽或点击跳转，滚轮滚动编辑器。"
+name = "Code Map"
+version = "0.3.2"
+description = "A minimap beside every text editor: real syntax colours, caret and selection marks, error and change lanes, a translucent block for the visible area, drag or click to jump, wheel scrolls the editor."
 # Shown under Settings › Plugins › What's New; rendered as Markdown.
-change-notes = """
-- **修复（0.3.1）**：原「大文件 hide」会连同面板的事件监听一起卸载面板，切回小文件后地图永不恢复。已移除 hide 选项：超过阈值的文件统一降级（只画侧栏、选区与可见区，跳过逐行着色），面板常驻、换文件自动恢复；设置项「大文件处理策略」随之删除。
-- **Fix (0.3.1)**: the large-file `hide` strategy unmounted the panel together with its event listeners, so the map never returned after switching to a smaller file. `hide` is removed — oversized files now always degrade (lanes, selection and viewport block only, no per-line colours); the panel stays mounted and recovers on every file switch. The "large-file mode" setting is gone.
-- **设置面板**：新增插件设置（wasm 侧持久化）——每行像素、真实视觉行开关、大文件降级、悬停预览开关与样式，改动即时生效。
-- **悬停代码预览**：鼠标在地图上停留，弹出语法高亮的代码卡片（overlay 实现），纵向实时跟随鼠标、焦点行对准指针。横向暂不能实时对齐地图——当前 IDE API 还无法让沙箱面板获知自己在窗口里的真实位置，故卡片横向钉在窗口右缘、与地图的距离先用 gap 设置手动调节；待宿主开放面板几何 API 后再改为实时跟随。
-- 着色整体调浅：语法色 70% 不透明度、暗行文字 16%，观感更清爽。
-- **Settings panel**: per-row pixels, a real-visual-rows toggle (fixed height per physical line — no more giant markdown bands), large-file degrade, and hover-lens options, applied live.
-- **Hover code lens**: resting the pointer on the map pops a syntax-highlighted card (host overlay) that follows the pointer vertically, the focused line at hand height. Horizontal alignment to the map is not live yet — the current IDE API cannot tell a sandboxed panel its real position in the window, so the card is pinned to the window's right edge and the distance to the map is set manually via the gap option. It will track the map once the host exposes panel geometry.
-- Lighter colours overall: syntax at 70% alpha, muted text at 16%.
-"""
+change-notes = "Updates and improvements."
 authors = ["sugar-is-everythong"]
 license = "Apache-2.0"
 categories = ["tools"]
 # Must be SVG: the host reads it as text and sanitises it (≤16 KiB). `icon-dark` is the dark-theme variant.
 icon = "icon.svg"
-# The markers (problems, changes, selections, wrapped rows) need API 1.19; on an
-# older IDE the panel answers nothing and only the plain map is drawn.
-engines.openidea = "^1.19"
+# `[[screenshots]]` needs API 1.26; earlier IDEs reject a manifest that declares it.
+engines.openidea = "^1.26"
 wasm = "dist/plugin.wasm"
 activation = ["on-view:code-map", "on-view:code-lens", "on-event:settings-changed"]
+
+[[screenshots]]
+path = "docs/QQ_2026-12-25_15-35-13.png"
+alt = "The code map beside the editor with the hover preview card open"
+
+[[screenshots]]
+path = "docs/QQ_2026-12-25_15-36-02.png"
+alt = "The plugin's settings page"
 
 [capabilities]
 required = ["editor.read", "events"]
 
 [capabilities.reasons]
-"editor.read" = "读取当前编辑器已打开文件的行数与文本，用于绘制地图与悬停预览。Reads the open editor's line count and text to draw the map and the hover lens."
-"events" = "订阅设置变更事件，让设置面板的修改即时同步到地图。Subscribes to settings changes so the settings panel applies live."
+"editor.read" = "Reads the open editor's line count and text to draw the map and the hover lens."
+"events" = "Subscribes to settings changes so the settings panel applies live."
 
 # One panel per editor group, at its right edge; the page reads the group's own
 # editor through the frame bridge, so no plugin code is needed.
@@ -53,5 +51,5 @@ interactive = false
 when = "plugin.sugar-is-everythong.code-map.lensVisible"
 
 [contributes.settings]
-title = "Code Map 代码地图"
+title = "Code Map"
 schema = "settings.schema.json"
